@@ -4,10 +4,12 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
@@ -484,26 +486,166 @@ object DialogsHelper {
 
     fun showDonateDialog(ctx: Context) {
         val dark = isDarkMode(ctx)
+        val isEn = AppStrings.isEnglish
         val cText = if (dark) Color.parseColor("#F8FAFC") else Color.parseColor("#0F172A")
+        val cSubText = if (dark) Color.parseColor("#CBD5E1") else Color.parseColor("#475569")
+        val cCardBg = if (dark) Color.parseColor("#1E293B") else Color.parseColor("#F1F5F9")
+        val cCardStroke = if (dark) Color.parseColor("#334155") else Color.parseColor("#CBD5E1")
+
         val density = ctx.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
 
+        val scroll = ScrollView(ctx)
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(14), dp(20), dp(10))
+            setPadding(dp(18), dp(14), dp(18), dp(10))
         }
+        scroll.addView(root)
 
-        val tvMsg = TextView(ctx).apply {
-            text = AppStrings.settingsShowDonate
-            textSize = 14f
+        val tvIntro = TextView(ctx).apply {
+            text = if (isEn) {
+                "If RFID+Spoolman saves you time and makes 3D printing easier, you can support the author:"
+            } else {
+                "Если приложение RFID+Spoolman экономит ваше время и помогает в 3D-печати, вы можете поддержать автора:"
+            }
+            textSize = 13.5f
             setTextColor(cText)
             setLineSpacing(0f, 1.15f)
+            setPadding(0, 0, 0, dp(12))
         }
-        root.addView(tvMsg)
+        root.addView(tvIntro)
+
+        // 1. Кнопка CloudTips (РФ: карты / СБП)
+        val btnCloudTips = Button(ctx).apply {
+            text = if (isEn) "☕ CloudTips (RU Cards / SBP)" else "☕ Поддержать через CloudTips (Карты РФ / СБП)"
+            textSize = 13.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            isAllCaps = false
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = GradientDrawable().apply {
+                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#2563EB"))
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(14) }
+            setOnClickListener {
+                try {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://pay.cloudtips.ru/p/0073a8ba"))
+                    ctx.startActivity(intent)
+                } catch (_: Exception) {
+                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("CloudTips", "https://pay.cloudtips.ru/p/0073a8ba"))
+                    Toast.makeText(
+                        ctx,
+                        if (isEn) "Link copied to clipboard" else "Ссылка скопирована в буфер обмена",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+        root.addView(btnCloudTips)
+
+        val tvCryptoHeader = TextView(ctx).apply {
+            text = if (isEn) "Crypto wallets (tap Copy):" else "Криптокошельки (нажмите «Копировать»):"
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(cSubText)
+            setPadding(0, 0, 0, dp(6))
+        }
+        root.addView(tvCryptoHeader)
+
+        fun addWalletCard(networkLabel: String, address: String) {
+            val card = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(10).toFloat()
+                    setColor(cCardBg)
+                    setStroke(dp(1), cCardStroke)
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(8) }
+            }
+
+            val topRow = LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+
+            val tvNet = TextView(ctx).apply {
+                text = networkLabel
+                textSize = 13f
+                setTypeface(null, Typeface.BOLD)
+                setTextColor(cText)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+
+            val btnCopy = Button(ctx).apply {
+                text = if (isEn) "Copy" else "Копировать"
+                textSize = 11.5f
+                setTypeface(null, Typeface.BOLD)
+                isAllCaps = false
+                setTextColor(if (dark) Color.parseColor("#93C5FD") else Color.parseColor("#1D4ED8"))
+                setPadding(dp(10), 0, dp(10), 0)
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(8).toFloat()
+                    setColor(if (dark) Color.parseColor("#0F172A") else Color.WHITE)
+                    setStroke(dp(1), if (dark) Color.parseColor("#3B82F6") else Color.parseColor("#93C5FD"))
+                }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32))
+                setOnClickListener {
+                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText(networkLabel, address))
+                    Toast.makeText(
+                        ctx,
+                        if (isEn) "$networkLabel address copied!" else "Адрес $networkLabel скопирован!",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+
+            topRow.addView(tvNet)
+            topRow.addView(btnCopy)
+
+            val tvAddr = TextView(ctx).apply {
+                text = address
+                textSize = 11.5f
+                setTypeface(Typeface.MONOSPACE, Typeface.NORMAL)
+                setTextColor(cSubText)
+                setPadding(0, dp(6), 0, 0)
+            }
+
+            card.addView(topRow)
+            card.addView(tvAddr)
+            root.addView(card)
+        }
+
+        addWalletCard("TON / USDT (TON)", "UQAk5QEGWm6qDhobXIP8T2J8tOj75IGtrdBPqpu0xshQ5kmX")
+        addWalletCard("USDT (TRC-20)", "TUW3ynPb3ZK3s2EXZPW4WqdZmg752m7zk4")
+        addWalletCard("ETH / EVM (Arbitrum, Base)", "0x1f3441e149490430532f22228aca295303d1375d")
+
+        val tvFooter = TextView(ctx).apply {
+            text = "© 2026 WaaNNDDeeR • github.com/WaaNNDDeeR/RFID-Spoolman"
+            textSize = 11.5f
+            gravity = Gravity.CENTER
+            setTextColor(cSubText)
+            setPadding(0, dp(8), 0, 0)
+            setOnClickListener {
+                try {
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/WaaNNDDeeR/RFID-Spoolman")))
+                } catch (_: Exception) { }
+            }
+        }
+        root.addView(tvFooter)
 
         val dialog = themedBuilder(ctx)
             .setTitle(AppStrings.donateTitle)
-            .setView(root)
+            .setView(scroll)
             .setPositiveButton(AppStrings.btnClose, null)
             .create()
         dialog.show()
