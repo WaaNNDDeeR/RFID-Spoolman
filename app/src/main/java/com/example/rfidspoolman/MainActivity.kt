@@ -2,6 +2,8 @@ package com.example.rfidspoolman
 
 import android.app.AlertDialog
 import android.app.PendingIntent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -127,25 +129,93 @@ class MainActivity : AppCompatActivity() {
     )
 
     override fun attachBaseContext(newBase: Context) {
-        val config = Configuration(newBase.resources.configuration)
-        if (config.fontScale > 1.0f) {
-            config.fontScale = 1.0f
+        try {
+            val config = Configuration(newBase.resources.configuration)
+            if (config.fontScale > 1.0f) {
+                config.fontScale = 1.0f
+            }
+            super.attachBaseContext(newBase.createConfigurationContext(config))
+        } catch (_: Exception) {
+            super.attachBaseContext(newBase)
         }
-        super.attachBaseContext(newBase.createConfigurationContext(config))
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        loadPrefs()
 
-        nfcManager = NfcSpoolManager { msg ->
-            runOnUiThread { appendLog(msg) }
+        // Сохраняем стектрейс при любом непредвиденном сбое на новых прошивках
+        val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+            try {
+                val trace = android.util.Log.getStackTraceString(throwable)
+                getSharedPreferences("rfid_spoolman_prefs", Context.MODE_PRIVATE)
+                    .edit()
+                    .putString("last_crash_log", "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}) - ${Build.MODEL}\n\n$trace")
+                    .commit()
+            } catch (_: Exception) {
+            }
+            defaultHandler?.uncaughtException(thread, throwable)
         }
-        nfcAdapter = NfcAdapter.getDefaultAdapter(this)
 
-        buildMainUi()
-        applyDefaults(silentLog = true)
-        appendLog(AppStrings.logAppStarted)
+        try {
+            loadPrefs()
+
+            nfcManager = NfcSpoolManager { msg ->
+                runOnUiThread { appendLog(msg) }
+            }
+            nfcAdapter = try {
+                NfcAdapter.getDefaultAdapter(this)
+            } catch (_: Exception) {
+                null
+            }
+
+            buildMainUi()
+            applyDefaults(silentLog = true)
+            appendLog(AppStrings.logAppStarted)
+
+            checkPreviousCrashLog()
+        } catch (e: Exception) {
+            showCrashErrorScreen("Startup error: ${android.util.Log.getStackTraceString(e)}")
+        }
+    }
+
+    private fun checkPreviousCrashLog() {
+        val lastCrash = prefs.getString("last_crash_log", null) ?: return
+        prefs.edit().remove("last_crash_log").apply()
+        AlertDialog.Builder(this)
+            .setTitle(if (AppStrings.isEnglish) "Previous Crash Report" else "Отчёт о прошлом сбое")
+            .setMessage(lastCrash.take(1500))
+            .setPositiveButton(if (AppStrings.isEnglish) "Copy log" else "Скопировать лог") { _, _ ->
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Crash Log", lastCrash))
+                Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("OK", null)
+            .show()
+    }
+
+    private fun showCrashErrorScreen(errorText: String) {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(24), dp(16), dp(16))
+            setBackgroundColor(Color.parseColor("#0F172A"))
+        }
+        val tv = TextView(this).apply {
+            text = "RFID+Spoolman Error:\n\n$errorText"
+            setTextColor(Color.WHITE)
+            textSize = 12f
+        }
+        val btn = Button(this).apply {
+            text = "Copy Error Log"
+            setOnClickListener {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText("Error", errorText))
+                Toast.makeText(this@MainActivity, "Copied", Toast.LENGTH_SHORT).show()
+            }
+        }
+        box.addView(btn)
+        box.addView(tv)
+        setContentView(box)
     }
 
     private fun loadPrefs() {
@@ -329,7 +399,7 @@ class MainActivity : AppCompatActivity() {
             ).apply { bottomMargin = dp(8) }
         }
 
-        // Колонка Производ. (комбинированное поле: ручной ввод + выпадающий список брендов)
+        // Колонка Производ.
         val colVendor = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.25f).apply {
@@ -409,7 +479,7 @@ class MainActivity : AppCompatActivity() {
         colMat.addView(spMaterial)
         rowSpecs.addView(colMat)
 
-        // Колонка Вес (г) — ввод руками + выпадающий список
+        // Колонка Вес (г)
         val colWeight = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.95f)
@@ -549,7 +619,7 @@ class MainActivity : AppCompatActivity() {
         rowColor.addView(btnAdvanced)
         cardMain.addView(rowColor)
 
-        // Быстрая палитра из 16 цветов в 2 ровных ряда (2 x 8)
+        // Быстрая палитра из 16 цветов
         val ctx = this
         val quickColors = listOf(
             "FFFFFF", "D1D5DB", "6B7280", "111827", "EF4444", "F97316", "FACC15", "84CC16",
@@ -597,7 +667,7 @@ class MainActivity : AppCompatActivity() {
 
         root.addView(cardMain)
 
-        // 3. Карточки температур: Сопло (оранжевая обводка) и Стол (синяя обводка)
+        // 3. Карточки температур
         val tempRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             layoutParams = LinearLayout.LayoutParams(
@@ -675,7 +745,7 @@ class MainActivity : AppCompatActivity() {
         tempRow.addView(bedCard)
         root.addView(tempRow)
 
-        // 4. Главная синяя кнопка на всю ширину экрана
+        // 4. Главная синяя кнопка
         btnPrimaryAction = Button(this).apply {
             textSize = 14f
             isAllCaps = false
@@ -746,7 +816,7 @@ class MainActivity : AppCompatActivity() {
         secondaryActionsRow.addView(btnFromSpoolman)
         root.addView(secondaryActionsRow)
 
-        // 6. Окно живого лога до конца экрана
+        // 6. Окно живого лога
         val logContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), dp(8), dp(10), dp(8))
@@ -783,7 +853,7 @@ class MainActivity : AppCompatActivity() {
         logContainer.addView(tvLogBox)
         root.addView(logContainer)
 
-        // 7. Кнопка донатов под логами (показывается согласно настройке)
+        // 7. Кнопка донатов под логами
         btnDonate = Button(this).apply {
             text = AppStrings.btnDonate
             textSize = 12f
@@ -1126,16 +1196,30 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         val adapter = nfcAdapter ?: return
-        val intent = Intent(this, javaClass).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-        val pendingIntent = PendingIntent.getActivity(this, 0, intent, flags)
-        val filters = arrayOf(IntentFilter(NfcAdapter.ACTION_TAG_DISCOVERED))
-        adapter.enableForegroundDispatch(this, pendingIntent, filters, null)
+        try {
+            val intent = Intent(this, MainActivity::class.java).apply {
+                setPackage(packageName)
+                addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val pendingIntent = PendingIntent.getActivity(this, 0, intent, flags)
+            val filters = arrayOf(IntentFilter(NfcAdapter.ACTION_TAG_DISCOVERED))
+            adapter.enableForegroundDispatch(this, pendingIntent, filters, null)
+        } catch (e: Exception) {
+            appendLog("NFC dispatch warning: ${e.message}")
+        }
     }
 
     override fun onPause() {
         super.onPause()
-        nfcAdapter?.disableForegroundDispatch(this)
+        try {
+            nfcAdapter?.disableForegroundDispatch(this)
+        } catch (_: Exception) {
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
