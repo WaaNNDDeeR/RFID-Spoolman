@@ -34,9 +34,6 @@ object DialogsHelper {
 
     data class SettingsState(
         val serverUrl: String,
-        val writeRfid: Boolean,
-        val writeSpoolman: Boolean,
-        val tagCount: Int,
         val themeMode: Int,
         val defaultVendor: String,
         val showDonate: Boolean = true
@@ -316,53 +313,6 @@ object DialogsHelper {
         root.addView(spVendor)
         root.addView(etNewVendor)
 
-        // 4. Писать в...
-        val lblWriteTo = addSectionTitle(AppStrings.settingsWriteTo)
-        val chkRfid = CheckBox(ctx).apply {
-            text = AppStrings.chkWriteRfid
-            isChecked = current.writeRfid
-            textSize = 14f
-            setTextColor(cText)
-        }
-        val chkSpoolman = CheckBox(ctx).apply {
-            text = AppStrings.chkWriteSpoolman
-            isChecked = current.writeSpoolman
-            textSize = 14f
-            setTextColor(cText)
-        }
-        chkRfid.setOnCheckedChangeListener { _, isChecked ->
-            if (!isChecked && !chkSpoolman.isChecked) {
-                chkRfid.isChecked = true
-                Toast.makeText(ctx, AppStrings.warnSelectAtLeastOne, Toast.LENGTH_SHORT).show()
-            }
-        }
-        chkSpoolman.setOnCheckedChangeListener { _, isChecked ->
-            if (!isChecked && !chkRfid.isChecked) {
-                chkSpoolman.isChecked = true
-                Toast.makeText(ctx, AppStrings.warnSelectAtLeastOne, Toast.LENGTH_SHORT).show()
-            }
-        }
-        root.addView(chkRfid)
-        root.addView(chkSpoolman)
-
-        // 5. Количество меток
-        val lblTagCount = addSectionTitle(AppStrings.settingsTagCount)
-        val rgTags = RadioGroup(ctx).apply { orientation = RadioGroup.HORIZONTAL }
-        val rb1 = RadioButton(ctx).apply {
-            text = AppStrings.rbOneTag
-            setTextColor(cText)
-            id = View.generateViewId()
-            setPadding(0, 0, dp(16), 0)
-        }
-        val rb2 = RadioButton(ctx).apply {
-            text = AppStrings.rbTwoTags
-            setTextColor(cText)
-            id = View.generateViewId()
-        }
-        rgTags.addView(rb1)
-        rgTags.addView(rb2)
-        if (current.tagCount == 2) rgTags.check(rb2.id) else rgTags.check(rb1.id)
-        root.addView(rgTags)
 
         // 6. Тема оформления
         val lblTheme = addSectionTitle(AppStrings.settingsTheme)
@@ -405,12 +355,6 @@ object DialogsHelper {
             btnScan.text = AppStrings.btnScanNet
             lblDefVendor.text = AppStrings.settingsDefaultVendor
             etNewVendor.hint = AppStrings.vendorNewHint
-            lblWriteTo.text = AppStrings.settingsWriteTo
-            chkRfid.text = AppStrings.chkWriteRfid
-            chkSpoolman.text = AppStrings.chkWriteSpoolman
-            lblTagCount.text = AppStrings.settingsTagCount
-            rb1.text = AppStrings.rbOneTag
-            rb2.text = AppStrings.rbTwoTags
             lblTheme.text = AppStrings.settingsTheme
             rbSys.text = AppStrings.themeSystem
             rbDark.text = AppStrings.themeDark
@@ -466,15 +410,11 @@ object DialogsHelper {
                 rbLight.id -> 2
                 else -> 0
             }
-            val newTagCount = if (rgTags.checkedRadioButtonId == rb2.id) 2 else 1
             val normUrl = nfcManager.normalizeSpoolmanUrl(etUrl.text.toString())
 
             onSave(
                 SettingsState(
                     serverUrl = normUrl,
-                    writeRfid = chkRfid.isChecked,
-                    writeSpoolman = chkSpoolman.isChecked,
-                    tagCount = newTagCount,
                     themeMode = newTheme,
                     defaultVendor = chosenVendor,
                     showDonate = chkShowDonate.isChecked
