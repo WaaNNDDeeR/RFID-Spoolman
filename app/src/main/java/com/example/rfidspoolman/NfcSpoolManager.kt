@@ -184,7 +184,7 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
 
     fun generateSku(customSku: String): String {
         val clean = customSku.trim()
-        if (clean.isNotEmpty()) return clean
+        if (clean.isNotEmpty() && !clean.equals("AC-FIL", ignoreCase = true)) return clean
         return SimpleDateFormat("yyMMddHHmmss", Locale.US).format(Date())
     }
 
@@ -261,6 +261,42 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
         }
     }
 
+    fun findSpoolIdBySku(rawUrl: String, sku: String): Int? {
+        val cleanSku = sku.trim()
+        if (cleanSku.isEmpty() || cleanSku.equals("AC-FIL", ignoreCase = true)) return null
+        val baseUrl = normalizeSpoolmanUrl(rawUrl)
+        if (baseUrl.isEmpty()) return null
+
+        return try {
+            val req = Request.Builder().url("$baseUrl/api/v1/spool?allow_archived=false").get().build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val body = resp.body?.string().orEmpty()
+                val arr = JSONArray(body)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val lotNr = obj.optString("lot_nr", "").trim()
+                    val comment = obj.optString("comment", "").trim()
+                    val extractedFromComment = if (comment.startsWith("SKU:", ignoreCase = true)) {
+                        comment.substringAfter(":").substringBefore("|").trim()
+                    } else {
+                        ""
+                    }
+                    if (lotNr.equals(cleanSku, ignoreCase = true) ||
+                        extractedFromComment.equals(cleanSku, ignoreCase = true) ||
+                        comment.contains(cleanSku, ignoreCase = true)
+                    ) {
+                        return obj.getInt("id")
+                    }
+                }
+                null
+            }
+        } catch (e: Exception) {
+            log("Spoolman поиск по SKU ошибка: ${e.message}", "Spoolman SKU search error: ${e.message}")
+            null
+        }
+    }
+
     fun deleteSpoolFromSpoolman(rawUrl: String, spoolId: Int): Result<Unit> {
         val baseUrl = normalizeSpoolmanUrl(rawUrl)
         if (baseUrl.isEmpty()) {
@@ -285,6 +321,64 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
             }
         } catch (e: Exception) {
             log("Spoolman сбой: ${e.message}", "Spoolman failure: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    fun updateSpoolInSpoolman(rawUrl: String, spoolId: Int, data: SpoolData, sku: String): Result<Int> {
+        val baseUrl = normalizeSpoolmanUrl(rawUrl)
+        if (baseUrl.isEmpty()) {
+            val err = if (AppStrings.isEnglish) "Server URL is empty" else "Не указан адрес сервера Spoolman"
+            log("Spoolman: $err", "Spoolman: $err")
+            return Result.failure(IllegalArgumentException(err))
+        }
+
+        return try {
+            val vendorName = data.vendor.trim().ifEmpty { "Generic" }
+            val vendorId = findOrCreateVendor(baseUrl, vendorName)
+
+            val cleanHex = data.colorHex.replace("#", "").uppercase(Locale.US).padStart(6, '0').take(6)
+            val filamentId = if (data.forceNewFilament) {
+                createFilament(baseUrl, vendorId, data, cleanHex, sku)
+            } else {
+                findExistingFilament(baseUrl, vendorId, data.material, cleanHex, data.diameter)
+                    ?: createFilament(baseUrl, vendorId, data, cleanHex, sku)
+            }
+
+            val commentText = buildString {
+                append("SKU: $sku")
+                if (data.comment.isNotBlank()) {
+                    append(" | ${data.comment.trim()}")
+                }
+            }
+            val payload = JSONObject().apply {
+                put("filament_id", filamentId)
+                put("remaining_weight", data.weightGrams.toDouble())
+                if (data.price > 0.0) {
+                    put("price", data.price)
+                }
+                if (data.location.isNotBlank()) {
+                    put("location", data.location.trim())
+                }
+                put("lot_nr", sku)
+                put("comment", commentText)
+            }
+
+            log("Spoolman: обновление катушки #$spoolId (SKU: $sku)...", "Spoolman: updating spool #$spoolId (SKU: $sku)...")
+            val patchReq = Request.Builder()
+                .url("$baseUrl/api/v1/spool/$spoolId")
+                .patch(payload.toString().toRequestBody(jsonMedia))
+                .build()
+
+            client.newCall(patchReq).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) throw RuntimeException("Spool PATCH ${resp.code}: $body")
+                val updatedId = JSONObject(body).optInt("id", spoolId)
+                log("Spoolman: обновлена катушка ID #$updatedId", "Spoolman: updated spool ID #$updatedId")
+                Result.success(updatedId)
+            }
+        } catch (e: Exception) {
+            log("Spoolman ошибка обновления: ${e.message}", "Spoolman update error: ${e.message}")
             Result.failure(e)
         }
     }
@@ -465,12 +559,13 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
 
     fun writeTag(tag: Tag, data: SpoolData, sku: String, spoolId: Int?) {
         val uidHex = tag.id?.joinToString(":") { "%02X".format(it) } ?: "unknown"
+        val effectiveSku = sku.trim().ifEmpty { generateSku(data.customSku) }
         log("NFC: обнаружена метка UID $uidHex (${data.format})", "NFC: tag detected UID $uidHex (${data.format})")
 
         if (data.format == "Anycubic ACE") {
-            writeAnycubicAce(tag, data)
+            writeAnycubicAce(tag, data, effectiveSku)
         } else {
-            val jsonPayload = buildNdefJson(data, sku, spoolId)
+            val jsonPayload = buildNdefJson(data, effectiveSku, spoolId)
             writeNdefText(tag, jsonPayload)
         }
         log("NFC: запись и проверка завершены успешно!", "NFC: write and verification succeeded!")
@@ -558,7 +653,7 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
         }
     }
 
-    private fun writeAnycubicAce(tag: Tag, data: SpoolData) {
+    private fun writeAnycubicAce(tag: Tag, data: SpoolData, sku: String) {
         val nfca = NfcA.get(tag)
             ?: throw IllegalStateException(if (AppStrings.isEnglish) "NfcA not supported by tag" else "Метка не поддерживает NfcA (нужен NTAG213/215/216)")
         nfca.connect()
@@ -583,7 +678,7 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
             pages[0] = 0x7B.toByte()
             pages[1] = 0x00.toByte()
 
-            putAscii(5, data.customSku.ifEmpty { "AC-FIL" }, 16)
+            putAscii(5, sku.ifEmpty { "AC-FIL" }, 16)
             putAscii(10, data.vendor, 16)
             putAscii(15, data.material, 16)
 
@@ -678,7 +773,8 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
                     return (raw[off].toInt() and 0xFF) or ((raw[off + 1].toInt() and 0xFF) shl 8)
                 }
 
-                val sku = readAscii(5, 16)
+                val rawSku = readAscii(5, 16)
+                val sku = if (rawSku.equals("AC-FIL", ignoreCase = true)) "" else rawSku
                 val vendor = readAscii(10, 16).ifEmpty { "NIT" }
                 val material = readAscii(15, 16).ifEmpty { "PLA" }
                 val cOff = (20 - 4) * 4
@@ -736,7 +832,8 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
         val bMin = json.optString("bed_min_temp", json.optString("bed_temp_min", json.optString("bed_min", "55"))).toIntOrNull() ?: 55
         val bMax = json.optString("bed_max_temp", json.optString("bed_temp_max", json.optString("bed_max", "65"))).toIntOrNull() ?: 65
         val diam = json.optDouble("diameter", json.optDouble("diameter_mm", 1.75))
-        val sku = json.optString("sku", "")
+        val rawSku = json.optString("sku", "")
+        val sku = if (rawSku.equals("AC-FIL", ignoreCase = true)) "" else rawSku
 
         return SpoolData(
             format = format,

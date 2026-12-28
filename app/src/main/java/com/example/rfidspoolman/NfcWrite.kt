@@ -1,12 +1,20 @@
 package com.example.rfidspoolman
 
 import android.app.AlertDialog
+import android.graphics.Color
 import android.nfc.Tag
 import android.widget.Toast
 import com.example.rfidspoolman.MainActivity.NfcMode
 
 // NFC-цикл: сессии записи и чтения, обработка поднесённой метки.
 // Вызывается из MainActivity.onNewIntent().
+
+internal fun MainActivity.styleNfcDialogButtons(dialog: AlertDialog) {
+    val btnColor = if (isDarkTheme()) Color.parseColor("#60A5FA") else Color.parseColor("#2563EB")
+    dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(btnColor)
+    dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setTextColor(btnColor)
+    dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setTextColor(btnColor)
+}
 
 internal fun MainActivity.handleNfcTag(tag: Tag) {
     when (nfcMode) {
@@ -44,12 +52,31 @@ internal fun MainActivity.handleNfcTag(tag: Tag) {
             Thread {
                 try {
                     val readData = nfcManager.readTag(tag)
+                    val foundSpoolId = if (readData != null && readData.customSku.isNotBlank() && serverUrl.isNotBlank()) {
+                        nfcManager.findSpoolIdBySku(serverUrl, readData.customSku)
+                    } else {
+                        null
+                    }
                     runOnUiThread {
                         nfcMode = NfcMode.IDLE
                         nfcDialog?.dismiss()
                         if (readData != null) {
                             applyReadDataToUi(readData)
-                            Toast.makeText(this, "RFID OK!", Toast.LENGTH_SHORT).show()
+                            pendingSpoolId = foundSpoolId
+                            if (readData.customSku.isNotBlank()) {
+                                appendLog("RFID SKU: ${readData.customSku}")
+                            }
+                            if (foundSpoolId != null) {
+                                val msg = if (AppStrings.isEnglish) {
+                                    "Found spool #$foundSpoolId in Spoolman (SKU: ${readData.customSku})"
+                                } else {
+                                    "Найдена катушка #$foundSpoolId в Spoolman (SKU: ${readData.customSku})"
+                                }
+                                appendLog(msg)
+                                Toast.makeText(this, "RFID OK! Spool #$foundSpoolId", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(this, "RFID OK!", Toast.LENGTH_SHORT).show()
+                            }
                         } else {
                             Toast.makeText(this, if (AppStrings.isEnglish) "Empty or unknown tag" else "Пустая или неизвестная метка", Toast.LENGTH_SHORT).show()
                         }
@@ -92,6 +119,7 @@ internal fun MainActivity.beginNfcWriteSession(data: SpoolData, sku: String, spo
             pendingSpoolId = null
         }
         .show()
+        .also { styleNfcDialogButtons(it) }
 }
 
 internal fun MainActivity.startReadTag() {
@@ -111,6 +139,7 @@ internal fun MainActivity.startReadTag() {
             nfcMode = NfcMode.IDLE
         }
         .show()
+        .also { styleNfcDialogButtons(it) }
 }
 
 internal fun MainActivity.applyReadDataToUi(data: SpoolData) {
@@ -131,7 +160,5 @@ internal fun MainActivity.applyReadDataToUi(data: SpoolData) {
         etBedMax.setText(data.bedMax.toString())
     }
     advDiameter = data.diameter
-    if (data.customSku.isNotBlank()) {
-        advCustomSku = data.customSku
-    }
+    advCustomSku = data.customSku
 }

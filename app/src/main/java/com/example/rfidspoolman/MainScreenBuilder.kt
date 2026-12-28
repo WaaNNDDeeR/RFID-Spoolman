@@ -18,6 +18,9 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 
 /**
  * Построитель интерфейса главного экрана.
@@ -41,15 +44,36 @@ class MainScreenBuilder(private val act: MainActivity, private val ui: UiFactory
 
         window.statusBarColor = cBg
         window.navigationBarColor = cBg
+        WindowCompat.getInsetsController(window, window.decorView)?.apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+
+        val basePadH = dp(12)
+        val basePadV = dp(10)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(cBg)
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(basePadH, basePadV, basePadH, basePadV)
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
+        }
+
+        // Учитываем системные отступы (статус-бар и панель навигации на Android 15/16 Edge-to-Edge)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            view.setPadding(
+                basePadH + insets.left,
+                basePadV + insets.top,
+                basePadH + insets.right,
+                basePadV + insets.bottom
+            )
+            windowInsets
         }
 
         // 1. Верхняя панель: индикатор сервера слева, три иконки справа
@@ -640,6 +664,7 @@ class MainScreenBuilder(private val act: MainActivity, private val ui: UiFactory
         root.addView(btnDonate)
 
         setContentView(root)
+        ViewCompat.requestApplyInsets(root)
         updatePrimaryButtonText()
         if (logEntries.isNotEmpty()) {
             tvLogBox.text = logEntries.takeLast(20).joinToString("\n")

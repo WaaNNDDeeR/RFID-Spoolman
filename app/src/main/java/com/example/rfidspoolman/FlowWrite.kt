@@ -49,6 +49,7 @@ internal fun MainActivity.startFlowSession(writeTags: Boolean = true, createSpoo
         }
         .apply { if (!writeTags) setPositiveButton(if (AppStrings.isEnglish) "Create spool" else "Создать катушку", null) }
         .show()
+        .also { styleNfcDialogButtons(it) }
     if (!writeTags) {
         // Кнопка создаёт следующую катушку и оставляет диалог открытым
         nfcDialog?.getButton(AlertDialog.BUTTON_POSITIVE)?.setOnClickListener { createFlowSpool() }
