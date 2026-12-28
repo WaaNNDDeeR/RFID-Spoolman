@@ -25,6 +25,8 @@ internal fun MainActivity.handleNfcTag(tag: Tag) {
                                 nfcDialog?.setMessage(AppStrings.nfcStep1Done())
                             } else {
                                 nfcMode = NfcMode.IDLE
+                                pendingData = null
+                                pendingSpoolId = null
                                 nfcDialog?.dismiss()
                                 Toast.makeText(this, "RFID OK!", Toast.LENGTH_SHORT).show()
                             }
@@ -86,6 +88,8 @@ internal fun MainActivity.beginNfcWriteSession(data: SpoolData, sku: String, spo
         .setNegativeButton(AppStrings.btnCancel) { _, _ ->
             nfcMode = NfcMode.IDLE
             remainingWrites = 0
+            pendingData = null
+            pendingSpoolId = null
         }
         .show()
 }
@@ -110,6 +114,7 @@ internal fun MainActivity.startReadTag() {
 }
 
 internal fun MainActivity.applyReadDataToUi(data: SpoolData) {
+    pendingSpoolId = null
     val fmtIdx = formats.indexOfFirst { it.equals(data.format, ignoreCase = true) }
     if (fmtIdx >= 0) spFormat.setSelection(fmtIdx)
 

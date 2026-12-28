@@ -1,8 +1,6 @@
 # RFID+Spoolman
 
-[![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](https://www.gnu.org/licenses/gpl-3.0)
-[![Platform](https://img.shields.io/badge/Platform-Android-green.svg)](https://developer.android.com)
-[![Release](https://img.shields.io/github/v/release/WaaNNDDeeR/RFID-Spoolman?label=Download%20APK)](https://github.com/WaaNNDDeeR/RFID-Spoolman/releases/latest)
+![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)![Platform](https://img.shields.io/badge/Platform-Android-green.svg)![Release](https://img.shields.io/github/v/release/WaaNNDDeeR/RFID-Spoolman?label=Download%20APK)
 
 **RFID+Spoolman** — независимое Android-приложение для чтения и записи NFC-меток катушек 3D-филамента (Anycubic ACE, OpenSpool, OpenTag3D, Flashforge) с прямой синхронизацией базы катушек в [Spoolman](https://github.com/Donkie/Spoolman).
 
@@ -32,7 +30,7 @@
 
 ### 📥 Установка
 
-1. Перейдите в раздел **[Releases](https://github.com/WaaNNDDeeR/RFID-Spoolman/releases/latest)** справа.
+1. Перейдите в раздел [**Releases**](https://github.com/WaaNNDDeeR/RFID-Spoolman/releases/latest) справа.
 2. Скачайте актуальный файл `RFID-Spoolman-vX.X.apk` на Android-смартфон с поддержкой NFC.
 3. Разрешите установку из неизвестных источников и установите приложение.
 
@@ -60,7 +58,7 @@
 
 ### 📥 Installation
 
-1. Go to the **[Releases](https://github.com/WaaNNDDeeR/RFID-Spoolman/releases/latest)** page.
+1. Go to the [**Releases**](https://github.com/WaaNNDDeeR/RFID-Spoolman/releases/latest) page.
 2. Download the latest `.apk` file onto your NFC-enabled Android device.
 3. Install the APK and start scanning or writing filament tags.
 

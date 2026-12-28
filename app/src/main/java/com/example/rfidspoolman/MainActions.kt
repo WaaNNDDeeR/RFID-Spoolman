@@ -11,16 +11,17 @@ internal fun MainActivity.startPrimaryAction() {
     }
 }
 
-// Обычная запись: катушка создаётся только если ещё не загружена из Spoolman
+// Обычная запись: катушка в Spoolman создаётся всегда, если указан адрес сервера
 internal fun MainActivity.startSingleSession() {
     val data = collectSpoolData()
     val sku = nfcManager.generateSku(data.customSku)
     appendLog("--- SKU: $sku ---")
     val tagsToWrite = if (writeMode == 1) 2 else 1
 
-    if (pendingSpoolId != null) {
-        beginNfcWriteSession(data, sku, pendingSpoolId, tagsToWrite)
-    } else if (serverUrl.isNotBlank()) {
+    // Сбрасываем старый ID, чтобы главная кнопка всегда создавала новую катушку в Spoolman
+    pendingSpoolId = null
+
+    if (serverUrl.isNotBlank()) {
         btnPrimaryAction.isEnabled = false
         Thread {
             val res = nfcManager.createSpoolInSpoolman(serverUrl, data, sku)
@@ -29,12 +30,17 @@ internal fun MainActivity.startSingleSession() {
                 res.onSuccess { createdId ->
                     beginNfcWriteSession(data, sku, createdId, tagsToWrite)
                 }.onFailure { err ->
+                    appendLog("Spoolman error: ${err.message}")
                     Toast.makeText(this, "Spoolman: ${err.message}", Toast.LENGTH_LONG).show()
                 }
             }
         }.start()
     } else {
-        Toast.makeText(this, if (AppStrings.isEnglish) "Set Spoolman URL in Settings first" else "Сначала укажите адрес Spoolman в Настройках", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            this,
+            if (AppStrings.isEnglish) "Set Spoolman URL in Settings first" else "Сначала укажите адрес Spoolman в Настройках",
+            Toast.LENGTH_SHORT
+        ).show()
         openSettings()
     }
 }
@@ -56,7 +62,11 @@ internal fun MainActivity.writeToRfidOnly() {
 // Создание катушки только в Spoolman, без записи метки
 internal fun MainActivity.writeToSpoolmanOnly() {
     if (serverUrl.isBlank()) {
-        Toast.makeText(this, if (AppStrings.isEnglish) "Set Spoolman URL in Settings first" else "Сначала укажите адрес Spoolman в Настройках", Toast.LENGTH_SHORT).show()
+        Toast.makeText(
+            this,
+            if (AppStrings.isEnglish) "Set Spoolman URL in Settings first" else "Сначала укажите адрес Spoolman в Настройках",
+            Toast.LENGTH_SHORT
+        ).show()
         openSettings()
         return
     }
