@@ -15,6 +15,7 @@ import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
 import android.widget.Button
 import android.widget.EditText
+import android.widget.Filter
 import android.widget.LinearLayout
 import android.widget.Spinner
 import android.widget.TextView
@@ -177,6 +178,53 @@ class MainScreenBuilder(private val act: MainActivity, private val ui: UiFactory
         rowFormat.addView(btnAdvanced)
         cardMain.addView(rowFormat)
 
+        // Компактный адаптер без системного ?android:attr/dropdownListPreferredItemHeight.
+        // alwaysShowAll = true отключает фильтрацию по введённому тексту, чтобы по кнопке ▼ всегда открывался весь список.
+        fun makeCompactDropdownAdapter(items: List<String>, alwaysShowAll: Boolean = false): ArrayAdapter<String> {
+            return object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, ArrayList(items)) {
+                private val allItems = ArrayList(items)
+
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    val tv = (convertView as? TextView) ?: TextView(this@with)
+                    tv.text = getItem(position) ?: ""
+                    tv.setTextColor(cText)
+                    tv.setBackgroundColor(cCard)
+                    tv.textSize = 13.5f
+                    tv.isSingleLine = true
+                    tv.minHeight = 0
+                    tv.minimumHeight = 0
+                    tv.layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                    tv.setPadding(dp(10), dp(4), dp(10), dp(4))
+                    return tv
+                }
+
+                override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
+                    return getView(position, convertView, parent)
+                }
+
+                override fun getFilter(): Filter {
+                    if (!alwaysShowAll) return super.getFilter()
+                    return object : Filter() {
+                        override fun performFiltering(constraint: CharSequence?): FilterResults {
+                            return FilterResults().apply {
+                                values = allItems
+                                count = allItems.size
+                            }
+                        }
+
+                        override fun publishResults(constraint: CharSequence?, results: FilterResults?) {
+                            clear()
+                            addAll(allItems)
+                            notifyDataSetChanged()
+                        }
+                    }
+                }
+            }
+        }
+
         // Объединённая строка: Производ. + Материал + Вес (г)
         val rowSpecs = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -189,7 +237,7 @@ class MainScreenBuilder(private val act: MainActivity, private val ui: UiFactory
         // Колонка Производ.
         val colVendor = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.25f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.0f).apply {
                 rightMargin = dp(6)
             }
         }
@@ -213,18 +261,25 @@ class MainScreenBuilder(private val act: MainActivity, private val ui: UiFactory
             threshold = 1
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(8), 0, dp(2), 0)
+            dropDownWidth = dp(135)
+            setDropDownBackgroundDrawable(GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(cCard)
+                setStroke(dp(1), cCardStroke)
+            })
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
         }
-        refreshVendorDropdownAdapter()
+        actvVendor.setAdapter(makeCompactDropdownAdapter(VendorManager.getAllVendors(this)))
 
         val btnVendorDrop = TextView(this).apply {
             text = "▼"
             textSize = 10f
             setTextColor(cSubText)
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(22), ViewGroup.LayoutParams.MATCH_PARENT)
+            layoutParams = LinearLayout.LayoutParams(dp(20), ViewGroup.LayoutParams.MATCH_PARENT)
             setOnClickListener {
-                refreshVendorDropdownAdapter()
+                actvVendor.dropDownWidth = vendorBox.width.takeIf { it > 0 } ?: dp(135)
+                actvVendor.setAdapter(makeCompactDropdownAdapter(VendorManager.getAllVendors(act)))
                 actvVendor.showDropDown()
             }
         }
@@ -233,10 +288,10 @@ class MainScreenBuilder(private val act: MainActivity, private val ui: UiFactory
         colVendor.addView(vendorBox)
         rowSpecs.addView(colVendor)
 
-        // Колонка Материал
+        // Колонка Материал (расширена до 1.55f + компактный выпадающий список)
         val colMat = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.05f).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.55f).apply {
                 rightMargin = dp(6)
             }
         }
@@ -247,7 +302,27 @@ class MainScreenBuilder(private val act: MainActivity, private val ui: UiFactory
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(38))
         }
         ui.styleInputBox(spMaterial)
-        spMaterial.adapter = ui.makeThemedSpinnerAdapter(materials)
+        spMaterial.adapter = object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, materials) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val v = super.getView(position, convertView, parent) as TextView
+                v.setTextColor(cText)
+                v.textSize = 13.5f
+                v.isSingleLine = true
+                v.setPadding(dp(8), 0, dp(18), 0)
+                return v
+            }
+            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val v = super.getDropDownView(position, convertView, parent) as TextView
+                v.setTextColor(cText)
+                v.setBackgroundColor(cCard)
+                v.textSize = 13.5f
+                v.isSingleLine = true
+                v.minHeight = 0
+                v.minimumHeight = 0
+                v.setPadding(dp(10), dp(4), dp(10), dp(4))
+                return v
+            }
+        }
         spMaterial.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 val mat = materials[position]
@@ -269,7 +344,7 @@ class MainScreenBuilder(private val act: MainActivity, private val ui: UiFactory
         // Колонка Вес (г)
         val colWeight = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.95f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.85f)
         }
         lblWeight = ui.makeLabel(AppStrings.labelWeight)
         colWeight.addView(lblWeight)
@@ -292,17 +367,27 @@ class MainScreenBuilder(private val act: MainActivity, private val ui: UiFactory
             background = null
             threshold = 1
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(8), 0, dp(2), 0)
+            setPadding(dp(6), 0, dp(2), 0)
+            dropDownWidth = dp(82)
+            setDropDownBackgroundDrawable(GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(cCard)
+                setStroke(dp(1), cCardStroke)
+            })
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
-            setAdapter(ArrayAdapter(act, android.R.layout.simple_dropdown_item_1line, weightOptions))
+            setAdapter(makeCompactDropdownAdapter(weightOptions, alwaysShowAll = true))
         }
         val btnWeightDrop = TextView(this).apply {
             text = "▼"
             textSize = 10f
             setTextColor(cSubText)
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(dp(22), ViewGroup.LayoutParams.MATCH_PARENT)
-            setOnClickListener { actvWeight.showDropDown() }
+            layoutParams = LinearLayout.LayoutParams(dp(20), ViewGroup.LayoutParams.MATCH_PARENT)
+            setOnClickListener {
+                actvWeight.dropDownWidth = weightBox.width.takeIf { it > 0 } ?: dp(82)
+                actvWeight.setAdapter(makeCompactDropdownAdapter(weightOptions, alwaysShowAll = true))
+                actvWeight.showDropDown()
+            }
         }
         weightBox.addView(actvWeight)
         weightBox.addView(btnWeightDrop)

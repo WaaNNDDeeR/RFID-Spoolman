@@ -182,10 +182,45 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
         return null
     }
 
+    // 16 символов: yyMMddHHmmss (12) + 4 цифры долей миллисекунды/микросекунды —
+    // помещается в 16 байт Anycubic ACE целиком без обрезания
     fun generateSku(customSku: String): String {
         val clean = customSku.trim()
         if (clean.isNotEmpty() && !clean.equals("AC-FIL", ignoreCase = true)) return clean
-        return SimpleDateFormat("yyMMddHHmmss", Locale.US).format(Date())
+        val datePart = SimpleDateFormat("yyMMddHHmmss", Locale.US).format(Date())
+        val subSecPart = ((System.nanoTime() / 100_000L) % 10_000L).toString().padStart(4, '0')
+        return "$datePart$subSecPart"
+    }
+
+    // Транслитерация кириллицы в латиницу для протоколов с жёстким ASCII (Anycubic ACE)
+    private fun transliterateToAscii(input: String): String {
+        val map = mapOf(
+            'А' to "A", 'Б' to "B", 'В' to "V", 'Г' to "G", 'Д' to "D",
+            'Е' to "E", 'Ё' to "Yo", 'Ж' to "Zh", 'З' to "Z", 'И' to "I",
+            'Й' to "Y", 'К' to "K", 'Л' to "L", 'М' to "M", 'Н' to "N",
+            'О' to "O", 'П' to "P", 'Р' to "R", 'С' to "S", 'Т' to "T",
+            'У' to "U", 'Ф' to "F", 'Х' to "Kh", 'Ц' to "Ts", 'Ч' to "Ch",
+            'Ш' to "Sh", 'Щ' to "Sch", 'Ъ' to "", 'Ы' to "Y", 'Ь' to "",
+            'Э' to "E", 'Ю' to "Yu", 'Я' to "Ya",
+            'а' to "a", 'б' to "b", 'в' to "v", 'г' to "g", 'д' to "d",
+            'е' to "e", 'ё' to "yo", 'ж' to "zh", 'з' to "z", 'и' to "i",
+            'й' to "y", 'к' to "k", 'л' to "l", 'м' to "m", 'н' to "n",
+            'о' to "o", 'п' to "p", 'р' to "r", 'с' to "s", 'т' to "t",
+            'у' to "u", 'ф' to "f", 'х' to "kh", 'ц' to "ts", 'ч' to "ch",
+            'ш' to "sh", 'щ' to "sch", 'ъ' to "", 'ы' to "y", 'ь' to "",
+            'э' to "e", 'ю' to "yu", 'я' to "ya",
+            '№' to "#"
+        )
+        val sb = StringBuilder(input.length)
+        for (ch in input) {
+            val mapped = map[ch]
+            when {
+                mapped != null -> sb.append(mapped)
+                ch.code in 32..126 -> sb.append(ch)
+                else -> sb.append('_')
+            }
+        }
+        return sb.toString()
     }
 
     fun fetchSpoolmanSpools(rawUrl: String): Result<List<SpoolmanSpoolItem>> {
@@ -284,7 +319,11 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
                     }
                     if (lotNr.equals(cleanSku, ignoreCase = true) ||
                         extractedFromComment.equals(cleanSku, ignoreCase = true) ||
-                        comment.contains(cleanSku, ignoreCase = true)
+                        comment.contains(cleanSku, ignoreCase = true) ||
+                        (cleanSku.length >= 16 && (
+                            lotNr.startsWith(cleanSku, ignoreCase = true) ||
+                            extractedFromComment.startsWith(cleanSku, ignoreCase = true)
+                        ))
                     ) {
                         return obj.getInt("id")
                     }
@@ -293,6 +332,50 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
             }
         } catch (e: Exception) {
             log("Spoolman поиск по SKU ошибка: ${e.message}", "Spoolman SKU search error: ${e.message}")
+            null
+        }
+    }
+
+    fun findVendorBySku(rawUrl: String, sku: String): String? {
+        val cleanSku = sku.trim()
+        if (cleanSku.isEmpty() || cleanSku.equals("AC-FIL", ignoreCase = true)) return null
+        val baseUrl = normalizeSpoolmanUrl(rawUrl)
+        if (baseUrl.isEmpty()) return null
+
+        return try {
+            val req = Request.Builder().url("$baseUrl/api/v1/spool?allow_archived=false").get().build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val body = resp.body?.string().orEmpty()
+                val arr = JSONArray(body)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val lotNr = obj.optString("lot_nr", "").trim()
+                    val comment = obj.optString("comment", "").trim()
+                    val extractedFromComment = if (comment.startsWith("SKU:", ignoreCase = true)) {
+                        comment.substringAfter(":").substringBefore("|").trim()
+                    } else {
+                        ""
+                    }
+                    if (lotNr.equals(cleanSku, ignoreCase = true) ||
+                        extractedFromComment.equals(cleanSku, ignoreCase = true) ||
+                        comment.contains(cleanSku, ignoreCase = true) ||
+                        (cleanSku.length >= 16 && (
+                            lotNr.startsWith(cleanSku, ignoreCase = true) ||
+                            extractedFromComment.startsWith(cleanSku, ignoreCase = true)
+                        ))
+                    ) {
+                        val vendorName = obj.optJSONObject("filament")
+                            ?.optJSONObject("vendor")
+                            ?.optString("name", "")
+                            ?.trim()
+                            .orEmpty()
+                        if (vendorName.isNotEmpty()) return vendorName
+                    }
+                }
+                null
+            }
+        } catch (_: Exception) {
             null
         }
     }
@@ -662,7 +745,8 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
             val pages = ByteArray(32 * 4)
 
             fun putAscii(pageIndex: Int, str: String, maxBytes: Int) {
-                val bytes = str.toByteArray(StandardCharsets.US_ASCII)
+                val asciiStr = transliterateToAscii(str)
+                val bytes = asciiStr.toByteArray(StandardCharsets.US_ASCII)
                 val offset = (pageIndex - 4) * 4
                 for (i in 0 until minOf(bytes.size, maxBytes)) {
                     pages[offset + i] = bytes[i]

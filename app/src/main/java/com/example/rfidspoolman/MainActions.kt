@@ -54,7 +54,7 @@ internal fun MainActivity.writeToRfidOnly() {
 }
 
 // Запись в Spoolman без прошивки метки:
-// если катушка с этим SKU уже есть в базе — обновляет её, иначе создаёт новую
+// при каждом нажатии создаётся новая катушка в базе Spoolman
 internal fun MainActivity.writeToSpoolmanOnly() {
     if (serverUrl.isBlank()) {
         Toast.makeText(this, if (AppStrings.isEnglish) "Set Spoolman URL in Settings first" else "Сначала укажите адрес Spoolman в Настройках", Toast.LENGTH_SHORT).show()
@@ -69,30 +69,22 @@ internal fun MainActivity.writeToSpoolmanOnly() {
     val data = collectSpoolData()
     val sku = nfcManager.generateSku(data.customSku)
     appendLog("--- SKU: $sku ---")
+    pendingSpoolId = null
     btnToSpoolman.isEnabled = false
     Thread {
-        val existingId = pendingSpoolId ?: nfcManager.findSpoolIdBySku(serverUrl, sku)
-        val res = if (existingId != null) {
-            nfcManager.updateSpoolInSpoolman(serverUrl, existingId, data, sku)
-        } else {
-            nfcManager.createSpoolInSpoolman(serverUrl, data, sku)
-        }
+        val res = nfcManager.createSpoolInSpoolman(serverUrl, data, sku)
         runOnUiThread {
             btnToSpoolman.isEnabled = true
             res.onSuccess { spoolId ->
                 pendingSpoolId = spoolId
-                if (existingId != null) {
-                    val msg = if (AppStrings.isEnglish) {
-                        "Spool #$spoolId updated in Spoolman (SKU: $sku)"
+                appendLog(
+                    if (AppStrings.isEnglish) {
+                        "Spool #$spoolId created in Spoolman (SKU: $sku)"
                     } else {
-                        "Spool #$spoolId обновлён в Spoolman (SKU: $sku)"
+                        "Spool #$spoolId создан в Spoolman (SKU: $sku)"
                     }
-                    appendLog(msg)
-                    Toast.makeText(this, "Spool #$spoolId updated", Toast.LENGTH_SHORT).show()
-                } else {
-                    appendLog("Spool #$spoolId создан в Spoolman (без записи метки)")
-                    Toast.makeText(this, "Spool #$spoolId OK", Toast.LENGTH_SHORT).show()
-                }
+                )
+                Toast.makeText(this, "Spool #$spoolId OK", Toast.LENGTH_SHORT).show()
             }.onFailure { err ->
                 appendLog("Spoolman error: ${err.message}")
                 Toast.makeText(this, "Spoolman: ${err.message}", Toast.LENGTH_LONG).show()

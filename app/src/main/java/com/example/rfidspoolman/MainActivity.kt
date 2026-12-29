@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Bundle
 import android.view.ContextThemeWrapper
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
 import android.widget.Button
@@ -298,7 +299,31 @@ class MainActivity : AppCompatActivity() {
 
     internal fun refreshVendorDropdownAdapter() {
         val list = VendorManager.getAllVendors(this)
-        actvVendor.setAdapter(ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, list))
+        val dark = isDarkTheme()
+        val cText = if (dark) Color.parseColor("#F8FAFC") else Color.parseColor("#0F172A")
+        val cCard = if (dark) Color.parseColor("#1E293B") else Color.WHITE
+
+        actvVendor.setAdapter(object : ArrayAdapter<String>(this, android.R.layout.simple_spinner_item, list) {
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val tv = (convertView as? TextView) ?: TextView(this@MainActivity)
+                tv.text = getItem(position) ?: ""
+                tv.setTextColor(cText)
+                tv.setBackgroundColor(cCard)
+                tv.textSize = 13.5f
+                tv.isSingleLine = true
+                tv.minHeight = 0
+                tv.minimumHeight = 0
+                tv.layoutParams = ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                )
+                tv.setPadding(dp(10), dp(4), dp(10), dp(4))
+                return tv
+            }
+            override fun getDropDownView(position: Int, convertView: View?, parent: ViewGroup): View {
+                return getView(position, convertView, parent)
+            }
+        })
     }
 
     internal fun updateColorPreview(hexRaw: String) {

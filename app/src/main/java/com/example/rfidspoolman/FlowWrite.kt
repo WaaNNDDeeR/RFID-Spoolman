@@ -115,11 +115,10 @@ internal fun MainActivity.flowDialogMessage(): String {
     }
 }
 
-// Уникальный SKU для потоковой записи: базовый + номер катушки
+// Уникальный SKU для потоковой записи: базовый (или авто-код) + номер катушки (-1, -2, -3...)
 internal fun MainActivity.flowSku(): String {
-    val base = advCustomSku.trim()
-    return if (base.isEmpty()) nfcManager.generateSku("")
-    else nfcManager.generateSku("$base-${flowGroupsDone + 1}")
+    val base = nfcManager.generateSku(advCustomSku)
+    return "$base-${flowGroupsDone + 1}"
 }
 
 // Запись одной метки в потоковом режиме: создаёт катушку (если это первая метка группы) и пишет метку
