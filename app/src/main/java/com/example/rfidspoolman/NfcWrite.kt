@@ -8,7 +8,6 @@ import com.example.rfidspoolman.MainActivity.NfcMode
 
 // NFC-цикл: сессии записи и чтения, обработка поднесённой метки.
 // Вызывается из MainActivity.onNewIntent().
-
 internal fun MainActivity.styleNfcDialogButtons(dialog: AlertDialog) {
     val btnColor = if (isDarkTheme()) Color.parseColor("#60A5FA") else Color.parseColor("#2563EB")
     dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.setTextColor(btnColor)
@@ -106,7 +105,6 @@ internal fun MainActivity.beginNfcWriteSession(data: SpoolData, sku: String, spo
     pendingSpoolId = spoolId
     remainingWrites = tagCount
     nfcMode = NfcMode.WRITE
-
     nfcDialog?.dismiss()
     nfcDialog = AlertDialog.Builder(themedDialogCtx())
         .setTitle(AppStrings.nfcWaitWriteTitle)
@@ -146,11 +144,10 @@ internal fun MainActivity.applyReadDataToUi(data: SpoolData) {
     pendingSpoolId = null
     val fmtIdx = formats.indexOfFirst { it.equals(data.format, ignoreCase = true) }
     if (fmtIdx >= 0) spFormat.setSelection(fmtIdx)
-
     actvVendor.setText(data.vendor)
-    val matIdx = materials.indexOfFirst { it.equals(data.material, ignoreCase = true) }
-    if (matIdx >= 0) spMaterial.setSelection(matIdx, false)
-
+    // Теперь материал устанавливается как текст в AutoCompleteTextView
+    // Если материал есть в списке — будет подсказка, если нет — просто вставится как текст
+    actvMaterial.setText(data.material, false)
     actvWeight.setText(data.weightGrams.toString())
     etColorHex.setText(data.colorHex)
     etNozzleMin.post {

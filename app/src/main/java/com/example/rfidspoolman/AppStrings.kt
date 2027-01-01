@@ -15,12 +15,10 @@ object AppStrings {
     val labelWeight: String get() = if (isEnglish) "Weight (g)" else "Вес (г)"
     val labelColor: String get() = if (isEnglish) "Filament Color" else "Цвет пластика"
     val btnAdvanced: String get() = if (isEnglish) "Advanced" else "Расширенные"
-
     val labelNozzle: String get() = if (isEnglish) "Nozzle °C" else "Сопло °C"
     val labelBed: String get() = if (isEnglish) "Bed °C" else "Стол °C"
     val hintMin: String get() = if (isEnglish) "Min" else "Мин"
     val hintMax: String get() = if (isEnglish) "Max" else "Макс"
-
     val btnReadTag: String get() = if (isEnglish) "Read Tag" else "Считать метку"
     val btnFromSpoolman: String get() = if (isEnglish) "From Spoolman" else "Из Spoolman"
     val btnDonate: String get() = if (isEnglish) "Support Project ☕" else "Поддержать проект ☕"
@@ -56,25 +54,22 @@ object AppStrings {
     val statusOffline: String get() = if (isEnglish) "● Offline" else "● Офлайн"
     val btnCheck: String get() = if (isEnglish) "Check" else "Тест"
     val btnScanNet: String get() = if (isEnglish) "Find" else "Поиск"
-
     val settingsDefaultVendor: String get() = if (isEnglish) "Default Vendor" else "Производитель по умолчанию"
     val vendorAddNewItem: String get() = if (isEnglish) "+ New..." else "+ Новый..."
     val vendorNewHint: String get() = if (isEnglish) "Enter vendor name and press Save" else "Впишите название и нажмите Сохранить"
-
+    val settingsUseServerVendors: String get() = if (isEnglish) "Load vendors from Spoolman server" else "Брать производителей с сервера Spoolman"
+    val settingsUseServerMaterials: String get() = if (isEnglish) "Load materials from Spoolman server" else "Брать материалы с сервера Spoolman"
     val settingsWriteTo: String get() = if (isEnglish) "Write to..." else "Писать в..."
     val chkWriteRfid: String get() = if (isEnglish) "RFID Tag" else "RFID метку"
     val chkWriteSpoolman: String get() = if (isEnglish) "Spoolman Database" else "Базу Spoolman"
     val warnSelectAtLeastOne: String get() = if (isEnglish) "Select at least one target" else "Выберите хотя бы один вариант"
-
     val settingsTagCount: String get() = if (isEnglish) "Tags per Spool" else "Количество меток на катушку"
     val rbOneTag: String get() = if (isEnglish) "1 Tag" else "1 метка"
     val rbTwoTags: String get() = if (isEnglish) "2 Tags (both sides)" else "2 метки подряд"
-
     val settingsTheme: String get() = if (isEnglish) "Theme" else "Тема оформления"
     val themeSystem: String get() = if (isEnglish) "System" else "Системная"
     val themeDark: String get() = if (isEnglish) "Dark" else "Тёмная"
     val themeLight: String get() = if (isEnglish) "Light" else "Светлая"
-
     val settingsShowDonate: String get() = if (isEnglish) "Show \"Donate\" button" else "Показывать кнопку «Поддержать»"
 
     // Окно донатов
@@ -103,7 +98,6 @@ object AppStrings {
     val spoolmanLoading: String get() = if (isEnglish) "Loading spools..." else "Загрузка списка катушек..."
     val spoolmanEmpty: String get() = if (isEnglish) "No spools found" else "Катушки не найдены"
     val deleteSpoolTitle: String get() = if (isEnglish) "Delete Spool?" else "Удалить катушку?"
-
     fun deleteSpoolConfirm(id: Int, title: String): String {
         return if (isEnglish) {
             "Delete spool #$id ($title) from Spoolman database? This cannot be undone."
@@ -111,7 +105,6 @@ object AppStrings {
             "Удалить катушку #$id ($title) из базы Spoolman? Это действие нельзя отменить."
         }
     }
-
     fun spoolmanRemaining(grams: Int): String {
         return if (isEnglish) "Remaining: ${grams}g" else "Остаток: $grams г"
     }
@@ -130,7 +123,6 @@ object AppStrings {
     val logDefaultsApplied: String get() = if (isEnglish) "Default values applied" else "Установлены значения по умолчанию"
     val logSettingsSaved: String get() = if (isEnglish) "Settings saved" else "Настройки сохранены"
     val logAdvSaved: String get() = if (isEnglish) "Advanced fields updated" else "Расширенные параметры сохранены"
-
     fun logLoadedFromSpoolman(id: Int, grams: Int): String {
         return if (isEnglish) {
             "Loaded spool #$id from Spoolman (${grams}g) — ready to write RFID"
@@ -138,7 +130,6 @@ object AppStrings {
             "Загружена катушка #$id из Spoolman ($grams г) — готова к прошивке RFID"
         }
     }
-
     fun logDeletedFromSpoolman(id: Int): String {
         return if (isEnglish) {
             "Spool #$id deleted from Spoolman"
@@ -151,7 +142,6 @@ object AppStrings {
     val nfcWaitWriteTitle: String get() = if (isEnglish) "Write RFID Tag" else "Запись RFID-метки"
     val nfcWaitReadTitle: String get() = if (isEnglish) "Read RFID Tag" else "Чтение RFID-метки"
     val nfcWaitReadMsg: String get() = if (isEnglish) "Hold the RFID tag near the phone's NFC antenna..." else "Поднесите RFID-метку к антенне NFC телефона..."
-
     fun nfcWaitWriteMsg(current: Int, total: Int): String {
         return if (isEnglish) {
             "Hold tag ($current of $total) near the NFC antenna..."
@@ -159,7 +149,6 @@ object AppStrings {
             "Поднесите метку ($current из $total) к антенне NFC..."
         }
     }
-
     fun nfcStep1Done(): String {
         return if (isEnglish) {
             "Tag 1 written successfully!\nNow hold tag 2 near the NFC antenna..."
@@ -167,7 +156,6 @@ object AppStrings {
             "1-я метка успешно прошита!\nТеперь поднесите 2-ю метку..."
         }
     }
-
     fun nfcWriteError(err: String): String {
         return if (isEnglish) {
             "Error: $err\n\nHold the tag steady near the NFC antenna to retry."

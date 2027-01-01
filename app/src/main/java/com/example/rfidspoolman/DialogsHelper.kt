@@ -31,12 +31,13 @@ import android.widget.Toast
 import java.util.Locale
 
 object DialogsHelper {
-
     data class SettingsState(
         val serverUrl: String,
         val themeMode: Int,
         val defaultVendor: String,
-        val showDonate: Boolean = true
+        val showDonate: Boolean = true,
+        val useServerVendors: Boolean = false,
+        val useServerMaterials: Boolean = false
     )
 
     data class AdvancedState(
@@ -88,7 +89,6 @@ object DialogsHelper {
         val bgColor = if (dark) Color.parseColor("#1E293B") else Color.WHITE
         val density = ctx.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
-
         return object : ArrayAdapter<String>(ctx, android.R.layout.simple_spinner_item, items) {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
                 val v = super.getView(position, convertView, parent) as TextView
@@ -117,7 +117,6 @@ object DialogsHelper {
         val dark = isDarkMode(ctx)
         val cText = if (dark) Color.parseColor("#F8FAFC") else Color.parseColor("#0F172A")
         val cSubText = if (dark) Color.parseColor("#CBD5E1") else Color.parseColor("#334155")
-
         val density = ctx.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
 
@@ -160,7 +159,6 @@ object DialogsHelper {
             setTypeface(null, Typeface.BOLD)
             layoutParams = LinearLayout.LayoutParams(0, dp(38), 1f)
         }
-
         fun updateLangButtons() {
             val activeBg = GradientDrawable().apply {
                 cornerRadius = dp(8).toFloat()
@@ -220,7 +218,6 @@ object DialogsHelper {
         statusRow.addView(btnCheck)
         statusRow.addView(btnScan)
         root.addView(statusRow)
-
         val etUrl = EditText(ctx).apply {
             setText(current.serverUrl)
             hint = "http://192.168.1.100:7912"
@@ -230,7 +227,6 @@ object DialogsHelper {
             setTextColor(cText)
         }
         root.addView(etUrl)
-
         fun runCheck(urlToTest: String) {
             tvStatus.text = AppStrings.statusChecking
             tvStatus.setTextColor(Color.GRAY)
@@ -248,13 +244,11 @@ object DialogsHelper {
             }.start()
         }
         runCheck(current.serverUrl)
-
         btnCheck.setOnClickListener {
             val norm = nfcManager.normalizeSpoolmanUrl(etUrl.text.toString())
             if (norm.isNotEmpty()) etUrl.setText(norm)
             runCheck(norm)
         }
-
         btnScan.setOnClickListener {
             tvStatus.text = AppStrings.statusScanning
             tvStatus.setTextColor(Color.parseColor("#3B82F6"))
@@ -281,7 +275,6 @@ object DialogsHelper {
         val spVendor = Spinner(ctx)
         val vendorAdapter = makeThemedSpinnerAdapter(ctx, vendorItems, dark)
         spVendor.adapter = vendorAdapter
-
         val etNewVendor = EditText(ctx).apply {
             hint = AppStrings.vendorNewHint
             isSingleLine = true
@@ -289,7 +282,6 @@ object DialogsHelper {
             setTextColor(cText)
             visibility = View.GONE
         }
-
         val currentIdx = vendorItems.indexOfFirst { it.equals(current.defaultVendor, ignoreCase = true) }
         if (currentIdx >= 1) {
             spVendor.setSelection(currentIdx)
@@ -297,7 +289,6 @@ object DialogsHelper {
             val nitIdx = vendorItems.indexOf("NIT")
             if (nitIdx >= 1) spVendor.setSelection(nitIdx)
         }
-
         spVendor.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 if (position == 0) {
@@ -313,6 +304,25 @@ object DialogsHelper {
         root.addView(spVendor)
         root.addView(etNewVendor)
 
+        // 3а. НОВАЯ ГАЛОЧКА: Брать производителей с сервера Spoolman
+        val chkUseServerVendors = CheckBox(ctx).apply {
+            text = AppStrings.settingsUseServerVendors
+            isChecked = current.useServerVendors
+            textSize = 14f
+            setTextColor(cText)
+            setPadding(0, dp(6), 0, 0)
+        }
+        root.addView(chkUseServerVendors)
+
+        // 3б. НОВАЯ ГАЛОЧКА: Брать материалы с сервера Spoolman
+        val chkUseServerMaterials = CheckBox(ctx).apply {
+            text = AppStrings.settingsUseServerMaterials
+            isChecked = current.useServerMaterials
+            textSize = 14f
+            setTextColor(cText)
+            setPadding(0, dp(6), 0, 0)
+        }
+        root.addView(chkUseServerMaterials)
 
         // 6. Тема оформления
         val lblTheme = addSectionTitle(AppStrings.settingsTheme)
@@ -355,6 +365,8 @@ object DialogsHelper {
             btnScan.text = AppStrings.btnScanNet
             lblDefVendor.text = AppStrings.settingsDefaultVendor
             etNewVendor.hint = AppStrings.vendorNewHint
+            chkUseServerVendors.text = AppStrings.settingsUseServerVendors
+            chkUseServerMaterials.text = AppStrings.settingsUseServerMaterials
             lblTheme.text = AppStrings.settingsTheme
             rbSys.text = AppStrings.themeSystem
             rbDark.text = AppStrings.themeDark
@@ -362,7 +374,6 @@ object DialogsHelper {
             chkShowDonate.text = AppStrings.settingsShowDonate
             dialog.getButton(AlertDialog.BUTTON_POSITIVE)?.text = AppStrings.btnSave
             dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.text = AppStrings.btnCancel
-
             val prevSel = spVendor.selectedItemPosition
             val updatedVendors = VendorManager.getSettingsSpinnerList(ctx)
             vendorAdapter.clear()
@@ -404,20 +415,20 @@ object DialogsHelper {
                 if (!sel.isNullOrBlank()) chosenVendor = sel
             }
             VendorManager.setDefaultVendor(ctx, chosenVendor)
-
             val newTheme = when (rgTheme.checkedRadioButtonId) {
                 rbDark.id -> 1
                 rbLight.id -> 2
                 else -> 0
             }
             val normUrl = nfcManager.normalizeSpoolmanUrl(etUrl.text.toString())
-
             onSave(
                 SettingsState(
                     serverUrl = normUrl,
                     themeMode = newTheme,
                     defaultVendor = chosenVendor,
-                    showDonate = chkShowDonate.isChecked
+                    showDonate = chkShowDonate.isChecked,
+                    useServerVendors = chkUseServerVendors.isChecked,
+                    useServerMaterials = chkUseServerMaterials.isChecked
                 )
             )
             dialog.dismiss()
@@ -431,17 +442,14 @@ object DialogsHelper {
         val cSubText = if (dark) Color.parseColor("#CBD5E1") else Color.parseColor("#475569")
         val cCardBg = if (dark) Color.parseColor("#1E293B") else Color.parseColor("#F1F5F9")
         val cCardStroke = if (dark) Color.parseColor("#334155") else Color.parseColor("#CBD5E1")
-
         val density = ctx.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
-
         val scroll = ScrollView(ctx)
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(14), dp(18), dp(10))
         }
         scroll.addView(root)
-
         val tvIntro = TextView(ctx).apply {
             text = if (isEn) {
                 "If RFID+Spoolman saves you time and makes 3D printing easier, you can support the author:"
@@ -454,8 +462,6 @@ object DialogsHelper {
             setPadding(0, 0, 0, dp(12))
         }
         root.addView(tvIntro)
-
-        // 1. Кнопка CloudTips (РФ: карты / СБП)
         val btnCloudTips = Button(ctx).apply {
             text = if (isEn) "☕ CloudTips (RU Cards / SBP)" else "☕ Поддержать через CloudTips (Карты РФ / СБП)"
             textSize = 13.5f
@@ -487,7 +493,6 @@ object DialogsHelper {
             }
         }
         root.addView(btnCloudTips)
-
         val tvCryptoHeader = TextView(ctx).apply {
             text = if (isEn) "Crypto wallets (tap Copy):" else "Криптокошельки (нажмите «Копировать»):"
             textSize = 12.5f
@@ -496,7 +501,6 @@ object DialogsHelper {
             setPadding(0, 0, 0, dp(6))
         }
         root.addView(tvCryptoHeader)
-
         fun addWalletCard(networkLabel: String, address: String) {
             val card = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
@@ -511,12 +515,10 @@ object DialogsHelper {
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = dp(8) }
             }
-
             val topRow = LinearLayout(ctx).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
             }
-
             val tvNet = TextView(ctx).apply {
                 text = networkLabel
                 textSize = 13f
@@ -524,7 +526,6 @@ object DialogsHelper {
                 setTextColor(cText)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
-
             val btnCopy = Button(ctx).apply {
                 text = if (isEn) "Copy" else "Копировать"
                 textSize = 11.5f
@@ -548,10 +549,8 @@ object DialogsHelper {
                     ).show()
                 }
             }
-
             topRow.addView(tvNet)
             topRow.addView(btnCopy)
-
             val tvAddr = TextView(ctx).apply {
                 text = address
                 textSize = 11.5f
@@ -559,16 +558,13 @@ object DialogsHelper {
                 setTextColor(cSubText)
                 setPadding(0, dp(6), 0, 0)
             }
-
             card.addView(topRow)
             card.addView(tvAddr)
             root.addView(card)
         }
-
         addWalletCard("TON / USDT (TON)", "UQAk5QEGWm6qDhobXIP8T2J8tOj75IGtrdBPqpu0xshQ5kmX")
         addWalletCard("USDT (TRC-20)", "TUW3ynPb3ZK3s2EXZPW4WqdZmg752m7zk4")
         addWalletCard("ETH / EVM (Arbitrum, Base)", "0x1f3441e149490430532f22228aca295303d1375d")
-
         val tvFooter = TextView(ctx).apply {
             text = "© 2026 WaaNNDDeeR • github.com/WaaNNDDeeR/RFID-Spoolman"
             textSize = 11.5f
@@ -582,7 +578,6 @@ object DialogsHelper {
             }
         }
         root.addView(tvFooter)
-
         val dialog = themedBuilder(ctx)
             .setTitle(AppStrings.donateTitle)
             .setView(scroll)
@@ -600,17 +595,14 @@ object DialogsHelper {
         val dark = isDarkMode(ctx)
         val cText = if (dark) Color.parseColor("#F8FAFC") else Color.parseColor("#0F172A")
         val cSubText = if (dark) Color.parseColor("#CBD5E1") else Color.parseColor("#334155")
-
         val density = ctx.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
-
         val scroll = ScrollView(ctx)
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(14), dp(18), dp(10))
         }
         scroll.addView(root)
-
         fun addField(label: String, initialValue: String, inputType: Int): EditText {
             val tv = TextView(ctx).apply {
                 text = label
@@ -630,7 +622,6 @@ object DialogsHelper {
             root.addView(et)
             return et
         }
-
         val etDiam = addField(
             AppStrings.advDiameter,
             current.diameter.toString(),
@@ -671,7 +662,6 @@ object DialogsHelper {
             current.comment,
             InputType.TYPE_CLASS_TEXT
         )
-
         val chkForceNew = CheckBox(ctx).apply {
             text = AppStrings.advForceNew
             isChecked = current.forceNewFilament
@@ -680,7 +670,6 @@ object DialogsHelper {
             setPadding(0, dp(8), 0, 0)
         }
         root.addView(chkForceNew)
-
         val dialog = themedBuilder(ctx)
             .setTitle(AppStrings.advTitle)
             .setView(scroll)
@@ -721,15 +710,12 @@ object DialogsHelper {
         val cHint = if (dark) Color.parseColor("#94A3B8") else Color.parseColor("#64748B")
         val cItemBg = if (dark) Color.parseColor("#1E293B") else Color.parseColor("#F1F5F9")
         val cItemStroke = if (dark) Color.parseColor("#334155") else Color.parseColor("#CBD5E1")
-
         val density = ctx.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
-
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(12), dp(16), dp(8))
         }
-
         val etSearch = EditText(ctx).apply {
             hint = AppStrings.spoolmanSearchHint
             setHintTextColor(cHint)
@@ -738,7 +724,6 @@ object DialogsHelper {
             setTextColor(cText)
         }
         root.addView(etSearch)
-
         val tvStatus = TextView(ctx).apply {
             text = AppStrings.spoolmanLoading
             textSize = 13f
@@ -746,7 +731,6 @@ object DialogsHelper {
             setPadding(0, dp(10), 0, dp(10))
         }
         root.addView(tvStatus)
-
         val maxListHeight = (ctx.resources.displayMetrics.heightPixels * 0.55).toInt()
         val scroll = object : ScrollView(ctx) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -759,15 +743,12 @@ object DialogsHelper {
         }
         scroll.addView(listContainer)
         root.addView(scroll)
-
         val dialog = themedBuilder(ctx)
             .setTitle(AppStrings.spoolmanListTitle)
             .setView(root)
             .setNegativeButton(AppStrings.btnClose, null)
             .create()
-
         var allSpools: MutableList<SpoolmanSpoolItem> = mutableListOf()
-
         fun renderList(query: String) {
             listContainer.removeAllViews()
             val q = query.trim().lowercase(Locale.US)
@@ -783,14 +764,12 @@ object DialogsHelper {
                         item.colorHex.lowercase(Locale.US).contains(q)
                 }
             }
-
             if (filtered.isEmpty()) {
                 tvStatus.visibility = View.VISIBLE
                 tvStatus.text = AppStrings.spoolmanEmpty
                 return
             }
             tvStatus.visibility = View.GONE
-
             for (item in filtered) {
                 val row = LinearLayout(ctx).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -806,7 +785,6 @@ object DialogsHelper {
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { bottomMargin = dp(8) }
                 }
-
                 val colorCircle = View(ctx).apply {
                     val parsed = try {
                         Color.parseColor("#${item.colorHex.take(6).padStart(6, '0')}")
@@ -822,14 +800,12 @@ object DialogsHelper {
                         rightMargin = dp(10)
                     }
                 }
-
                 val textCol = LinearLayout(ctx).apply {
                     orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                         rightMargin = dp(6)
                     }
                 }
-
                 val titleStr = "#${item.id} • ${item.vendor} ${item.material}"
                 val titleLine = TextView(ctx).apply {
                     val subName = if (item.filamentName.isNotBlank() && !item.filamentName.equals("${item.vendor} ${item.material}", ignoreCase = true)) {
@@ -840,17 +816,14 @@ object DialogsHelper {
                     setTypeface(null, Typeface.BOLD)
                     setTextColor(cText)
                 }
-
                 val infoLine = TextView(ctx).apply {
                     val skuPart = if (item.sku.isNotBlank()) " • SKU: ${item.sku}" else ""
                     text = "${AppStrings.spoolmanRemaining(item.remainingGrams)} • #${item.colorHex}$skuPart"
                     textSize = 12f
                     setTextColor(cSubText)
                 }
-
                 textCol.addView(titleLine)
                 textCol.addView(infoLine)
-
                 val btnDel = Button(ctx).apply {
                     text = "✕"
                     textSize = 15f
@@ -888,11 +861,9 @@ object DialogsHelper {
                         styleDialogWindow(confirmDlg, dark)
                     }
                 }
-
                 row.addView(colorCircle)
                 row.addView(textCol)
                 row.addView(btnDel)
-
                 row.setOnClickListener {
                     onSpoolSelected(item)
                     dialog.dismiss()
@@ -900,7 +871,6 @@ object DialogsHelper {
                 listContainer.addView(row)
             }
         }
-
         etSearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -908,10 +878,8 @@ object DialogsHelper {
             }
             override fun afterTextChanged(s: Editable?) {}
         })
-
         dialog.show()
         styleDialogWindow(dialog, dark)
-
         Thread {
             val res = nfcManager.fetchSpoolmanSpools(serverUrl)
             root.post {
@@ -935,15 +903,12 @@ object DialogsHelper {
         val dark = isDarkMode(ctx)
         val density = ctx.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
-
         var selectedHex = initialHex.replace("#", "").uppercase(Locale.US).padStart(6, '0').take(6)
-
         val container = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
             setPadding(dp(16), dp(14), dp(16), dp(8))
         }
-
         val preview = TextView(ctx).apply {
             text = "#$selectedHex"
             textSize = 16f
@@ -956,7 +921,6 @@ object DialogsHelper {
                 bottomMargin = dp(12)
             }
         }
-
         val wheel = ColorWheelView(ctx).apply {
             layoutParams = LinearLayout.LayoutParams(dp(260), dp(290))
             onColorSelected = { color ->
@@ -966,10 +930,8 @@ object DialogsHelper {
                 preview.setTextColor(if (isColorDark(color)) Color.WHITE else Color.BLACK)
             }
         }
-
         container.addView(preview)
         container.addView(wheel)
-
         val dialog = themedBuilder(ctx)
             .setTitle(AppStrings.colorPickerTitle)
             .setView(container)
@@ -989,10 +951,8 @@ object DialogsHelper {
     ) {
         val dark = isDarkMode(ctx)
         val cText = if (dark) Color.parseColor("#38BDF8") else Color.parseColor("#0F172A")
-
         val density = ctx.resources.displayMetrics.density
         fun dp(v: Int): Int = (v * density).toInt()
-
         val maxScrollHeight = (ctx.resources.displayMetrics.heightPixels * 0.58).toInt()
         val scroll = object : ScrollView(ctx) {
             override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
@@ -1002,7 +962,6 @@ object DialogsHelper {
         }.apply {
             setPadding(dp(14), dp(10), dp(14), dp(10))
         }
-
         val tvFull = TextView(ctx).apply {
             text = if (logEntries.isEmpty()) AppStrings.logEmpty else logEntries.joinToString("\n")
             textSize = 12f
@@ -1011,7 +970,6 @@ object DialogsHelper {
         }
         scroll.addView(tvFull)
         scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
-
         val dialog = themedBuilder(ctx)
             .setTitle("${AppStrings.logHistoryTitle} (${logEntries.size})")
             .setView(scroll)

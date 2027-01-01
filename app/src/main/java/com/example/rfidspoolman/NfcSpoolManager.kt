@@ -63,13 +63,11 @@ data class SpoolmanSpoolItem(
 )
 
 class NfcSpoolManager(private val logger: (String) -> Unit) {
-
     private val client = OkHttpClient.Builder()
         .connectTimeout(6, TimeUnit.SECONDS)
         .readTimeout(10, TimeUnit.SECONDS)
         .writeTimeout(10, TimeUnit.SECONDS)
         .build()
-
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
     private fun log(ru: String, en: String) {
@@ -102,7 +100,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
             .connectTimeout(2500, TimeUnit.MILLISECONDS)
             .readTimeout(2500, TimeUnit.MILLISECONDS)
             .build()
-
         for (endpoint in listOf("/api/v1/health", "/api/v1/info")) {
             try {
                 val req = Request.Builder().url("$baseUrl$endpoint").get().build()
@@ -120,15 +117,12 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
             return null
         }
         log("Поиск Spoolman в подсети $subnet.1..254...", "Scanning Spoolman in $subnet.1..254...")
-
         val scanClient = OkHttpClient.Builder()
             .connectTimeout(1200, TimeUnit.MILLISECONDS)
             .readTimeout(1200, TimeUnit.MILLISECONDS)
             .build()
-
         val executor = Executors.newFixedThreadPool(48)
         val completionService = ExecutorCompletionService<String?>(executor)
-
         try {
             for (i in 1..254) {
                 val candidate = "http://$subnet.$i:7912"
@@ -144,7 +138,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
                     null
                 }
             }
-
             for (i in 1..254) {
                 try {
                     val future = completionService.poll(1500, TimeUnit.MILLISECONDS) ?: break
@@ -158,7 +151,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
         } finally {
             executor.shutdownNow()
         }
-
         log("Сервер Spoolman в локальной сети не найден", "Spoolman server not found in local network")
         return null
     }
@@ -182,8 +174,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
         return null
     }
 
-    // 16 символов: yyMMddHHmmss (12) + 4 цифры долей миллисекунды/микросекунды —
-    // помещается в 16 байт Anycubic ACE целиком без обрезания
     fun generateSku(customSku: String): String {
         val clean = customSku.trim()
         if (clean.isNotEmpty() && !clean.equals("AC-FIL", ignoreCase = true)) return clean
@@ -192,7 +182,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
         return "$datePart$subSecPart"
     }
 
-    // Транслитерация кириллицы в латиницу для протоколов с жёстким ASCII (Anycubic ACE)
     private fun transliterateToAscii(input: String): String {
         val map = mapOf(
             'А' to "A", 'Б' to "B", 'В' to "V", 'Г' to "G", 'Д' to "D",
@@ -223,12 +212,81 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
         return sb.toString()
     }
 
+    /**
+     * Загрузить список уникальных производителей с сервера Spoolman.
+     * Использует эндпоинт /api/v1/vendor и извлекает поле name.
+     */
+    fun fetchVendorsFromServer(rawUrl: String): Result<List<String>> {
+        val baseUrl = normalizeSpoolmanUrl(rawUrl)
+        if (baseUrl.isEmpty()) {
+            return Result.failure(IllegalArgumentException(if (AppStrings.isEnglish) "Empty server URL" else "Не указан адрес сервера"))
+        }
+        return try {
+            val req = Request.Builder().url("$baseUrl/api/v1/vendor").get().build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return Result.failure(RuntimeException("HTTP ${resp.code}: $body"))
+                }
+                val arr = JSONArray(body)
+                val unique = linkedSetOf<String>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val name = obj.optString("name", "").trim()
+                    if (name.isNotEmpty()) {
+                        unique.add(name)
+                    }
+                }
+                val sorted = unique.toList().sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it })
+                log("Производители с сервера: загружено ${sorted.size}", "Vendors from server: loaded ${sorted.size}")
+                Result.success(sorted)
+            }
+        } catch (e: Exception) {
+            log("Ошибка загрузки производителей: ${e.message}", "Vendors fetch error: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
+    /**
+     * Загрузить список уникальных материалов с сервера Spoolman.
+     * Использует эндпоинт /api/v1/filament и извлекает поле material.
+     */
+    fun fetchMaterialsFromServer(rawUrl: String): Result<List<String>> {
+        val baseUrl = normalizeSpoolmanUrl(rawUrl)
+        if (baseUrl.isEmpty()) {
+            return Result.failure(IllegalArgumentException(if (AppStrings.isEnglish) "Empty server URL" else "Не указан адрес сервера"))
+        }
+        return try {
+            val req = Request.Builder().url("$baseUrl/api/v1/filament").get().build()
+            client.newCall(req).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    return Result.failure(RuntimeException("HTTP ${resp.code}: $body"))
+                }
+                val arr = JSONArray(body)
+                val unique = linkedSetOf<String>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val mat = obj.optString("material", "").trim()
+                    if (mat.isNotEmpty()) {
+                        unique.add(mat)
+                    }
+                }
+                val sorted = unique.toList().sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it })
+                log("Материалы с сервера: загружено ${sorted.size}", "Materials from server: loaded ${sorted.size}")
+                Result.success(sorted)
+            }
+        } catch (e: Exception) {
+            log("Ошибка загрузки материалов: ${e.message}", "Materials fetch error: ${e.message}")
+            Result.failure(e)
+        }
+    }
+
     fun fetchSpoolmanSpools(rawUrl: String): Result<List<SpoolmanSpoolItem>> {
         val baseUrl = normalizeSpoolmanUrl(rawUrl)
         if (baseUrl.isEmpty()) {
             return Result.failure(IllegalArgumentException(if (AppStrings.isEnglish) "Empty server URL" else "Не указан адрес сервера"))
         }
-
         return try {
             val req = Request.Builder().url("$baseUrl/api/v1/spool?allow_archived=false").get().build()
             client.newCall(req).execute().use { resp ->
@@ -245,7 +303,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
                     val lotNr = obj.optString("lot_nr", "").trim()
                     val comment = obj.optString("comment", "").trim()
                     val location = obj.optString("location", "").trim()
-
                     val fil = obj.optJSONObject("filament")
                     val filName = fil?.optString("name", "")?.trim().orEmpty()
                     val mat = fil?.optString("material", "PLA")?.trim().orEmpty().ifEmpty { "PLA" }
@@ -257,17 +314,14 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
                     val nozzleTemp = fil?.optInt("settings_extruder_temp", 210) ?: 210
                     val bedTemp = fil?.optInt("settings_bed_temp", 60) ?: 60
                     val article = fil?.optString("article_number", "")?.trim().orEmpty()
-
                     val vendorObj = fil?.optJSONObject("vendor")
                     val vendorName = vendorObj?.optString("name", "Generic")?.trim().orEmpty().ifEmpty { "Generic" }
-
                     val extractedSku = when {
                         lotNr.isNotEmpty() -> lotNr
                         comment.startsWith("SKU:", ignoreCase = true) -> comment.substringAfter(":").substringBefore("|").trim()
                         article.isNotEmpty() -> article
                         else -> ""
                     }
-
                     result.add(
                         SpoolmanSpoolItem(
                             id = id,
@@ -301,7 +355,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
         if (cleanSku.isEmpty() || cleanSku.equals("AC-FIL", ignoreCase = true)) return null
         val baseUrl = normalizeSpoolmanUrl(rawUrl)
         if (baseUrl.isEmpty()) return null
-
         return try {
             val req = Request.Builder().url("$baseUrl/api/v1/spool?allow_archived=false").get().build()
             client.newCall(req).execute().use { resp ->
@@ -341,7 +394,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
         if (cleanSku.isEmpty() || cleanSku.equals("AC-FIL", ignoreCase = true)) return null
         val baseUrl = normalizeSpoolmanUrl(rawUrl)
         if (baseUrl.isEmpty()) return null
-
         return try {
             val req = Request.Builder().url("$baseUrl/api/v1/spool?allow_archived=false").get().build()
             client.newCall(req).execute().use { resp ->
@@ -385,7 +437,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
         if (baseUrl.isEmpty()) {
             return Result.failure(IllegalArgumentException(if (AppStrings.isEnglish) "Empty server URL" else "Не указан адрес сервера"))
         }
-
         return try {
             log("Spoolman: удаление катушки #$spoolId...", "Spoolman: deleting spool #$spoolId...")
             val req = Request.Builder()
@@ -415,11 +466,9 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
             log("Spoolman: $err", "Spoolman: $err")
             return Result.failure(IllegalArgumentException(err))
         }
-
         return try {
             val vendorName = data.vendor.trim().ifEmpty { "Generic" }
             val vendorId = findOrCreateVendor(baseUrl, vendorName)
-
             val cleanHex = data.colorHex.replace("#", "").uppercase(Locale.US).padStart(6, '0').take(6)
             val filamentId = if (data.forceNewFilament) {
                 createFilament(baseUrl, vendorId, data, cleanHex, sku)
@@ -427,7 +476,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
                 findExistingFilament(baseUrl, vendorId, data.material, cleanHex, data.diameter)
                     ?: createFilament(baseUrl, vendorId, data, cleanHex, sku)
             }
-
             val commentText = buildString {
                 append("SKU: $sku")
                 if (data.comment.isNotBlank()) {
@@ -446,13 +494,11 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
                 put("lot_nr", sku)
                 put("comment", commentText)
             }
-
             log("Spoolman: обновление катушки #$spoolId (SKU: $sku)...", "Spoolman: updating spool #$spoolId (SKU: $sku)...")
             val patchReq = Request.Builder()
                 .url("$baseUrl/api/v1/spool/$spoolId")
                 .patch(payload.toString().toRequestBody(jsonMedia))
                 .build()
-
             client.newCall(patchReq).execute().use { resp ->
                 val body = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) throw RuntimeException("Spool PATCH ${resp.code}: $body")
@@ -473,12 +519,10 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
             log("Spoolman: $err", "Spoolman: $err")
             return Result.failure(IllegalArgumentException(err))
         }
-
         return try {
             val vendorName = data.vendor.trim().ifEmpty { "Generic" }
             log("Spoolman: поиск производителя '$vendorName'...", "Spoolman: looking up vendor '$vendorName'...")
             val vendorId = findOrCreateVendor(baseUrl, vendorName)
-
             val cleanHex = data.colorHex.replace("#", "").uppercase(Locale.US).padStart(6, '0').take(6)
             val filamentId = if (data.forceNewFilament) {
                 log("Spoolman: принудительное создание карточки филамента...", "Spoolman: force creating new filament card...")
@@ -493,7 +537,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
                     createFilament(baseUrl, vendorId, data, cleanHex, sku)
                 }
             }
-
             log("Spoolman: создание новой катушки (SKU: $sku)...", "Spoolman: creating new spool (SKU: $sku)...")
             val spoolId = createSpool(baseUrl, filamentId, data, sku)
             log("Spoolman: создана катушка ID #$spoolId (филамент #$filamentId)", "Spoolman: created spool ID #$spoolId (filament #$filamentId)")
@@ -517,7 +560,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
                 }
             }
         }
-
         val payload = JSONObject().apply {
             put("name", vendorName)
         }
@@ -551,7 +593,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
                 val mat = obj.optString("material", "")
                 val hex = obj.optString("color_hex", "").replace("#", "").uppercase(Locale.US)
                 val diam = obj.optDouble("diameter", 1.75)
-
                 if (vId == vendorId &&
                     mat.equals(material, ignoreCase = true) &&
                     hex == colorHex &&
@@ -590,12 +631,10 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
                 put("price", data.price)
             }
         }
-
         val postReq = Request.Builder()
             .url("$baseUrl/api/v1/filament")
             .post(payload.toString().toRequestBody(jsonMedia))
             .build()
-
         client.newCall(postReq).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) throw RuntimeException("Filament POST ${resp.code}: $body")
@@ -627,12 +666,10 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
             put("lot_nr", sku)
             put("comment", commentText)
         }
-
         val postReq = Request.Builder()
             .url("$baseUrl/api/v1/spool")
             .post(payload.toString().toRequestBody(jsonMedia))
             .build()
-
         client.newCall(postReq).execute().use { resp ->
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) throw RuntimeException("Spool POST ${resp.code}: $body")
@@ -644,7 +681,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
         val uidHex = tag.id?.joinToString(":") { "%02X".format(it) } ?: "unknown"
         val effectiveSku = sku.trim().ifEmpty { generateSku(data.customSku) }
         log("NFC: обнаружена метка UID $uidHex (${data.format})", "NFC: tag detected UID $uidHex (${data.format})")
-
         if (data.format == "Anycubic ACE") {
             writeAnycubicAce(tag, data, effectiveSku)
         } else {
@@ -707,7 +743,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
     private fun writeNdefText(tag: Tag, jsonText: String) {
         val record = NdefRecord.createMime("application/json", jsonText.toByteArray(StandardCharsets.UTF_8))
         val msg = NdefMessage(arrayOf(record))
-
         val ndef = Ndef.get(tag)
         if (ndef != null) {
             ndef.connect()
@@ -725,7 +760,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
             }
             return
         }
-
         val formatable = NdefFormatable.get(tag)
             ?: throw IllegalStateException(if (AppStrings.isEnglish) "Tag does not support NDEF" else "Метка не поддерживает NDEF")
         formatable.connect()
@@ -743,7 +777,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
         nfca.timeout = 1000
         try {
             val pages = ByteArray(32 * 4)
-
             fun putAscii(pageIndex: Int, str: String, maxBytes: Int) {
                 val asciiStr = transliterateToAscii(str)
                 val bytes = asciiStr.toByteArray(StandardCharsets.US_ASCII)
@@ -752,20 +785,16 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
                     pages[offset + i] = bytes[i]
                 }
             }
-
             fun putShortLE(pageIndex: Int, byteInPage: Int, value: Int) {
                 val offset = (pageIndex - 4) * 4 + byteInPage
                 pages[offset] = (value and 0xFF).toByte()
                 pages[offset + 1] = ((value shr 8) and 0xFF).toByte()
             }
-
             pages[0] = 0x7B.toByte()
             pages[1] = 0x00.toByte()
-
             putAscii(5, sku.ifEmpty { "AC-FIL" }, 16)
             putAscii(10, data.vendor, 16)
             putAscii(15, data.material, 16)
-
             val cleanHex = data.colorHex.replace("#", "").padStart(6, '0').take(6)
             val r = cleanHex.substring(0, 2).toIntOrNull(16) ?: 255
             val g = cleanHex.substring(2, 4).toIntOrNull(16) ?: 255
@@ -775,19 +804,15 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
             pages[cOff + 1] = b.toByte()
             pages[cOff + 2] = g.toByte()
             pages[cOff + 3] = r.toByte()
-
             putShortLE(24, 0, data.nozzleMin)
             putShortLE(24, 2, data.nozzleMax)
             putShortLE(29, 0, data.bedMin)
             putShortLE(29, 2, data.bedMax)
-
             val diamVal = (data.diameter * 100).toInt()
             putShortLE(30, 0, diamVal)
             val lengthMeters = ((data.weightGrams / data.density) / (Math.PI * Math.pow(data.diameter / 2.0, 2.0)) / 1000.0).toInt()
             putShortLE(30, 2, lengthMeters.coerceAtLeast(1))
-
             putShortLE(31, 0, data.weightGrams)
-
             for (p in 0 until 32) {
                 val pageNum = 4 + p
                 val pageData = pages.copyOfRange(p * 4, p * 4 + 4)
@@ -810,7 +835,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
     fun readTag(tag: Tag): SpoolData? {
         val uidHex = tag.id?.joinToString(":") { "%02X".format(it) } ?: "unknown"
         log("NFC: чтение метки UID $uidHex...", "NFC: reading tag UID $uidHex...")
-
         val ndef = Ndef.get(tag)
         if (ndef != null) {
             ndef.connect()
@@ -830,7 +854,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
                 try { ndef.close() } catch (_: Exception) {}
             }
         }
-
         val nfca = NfcA.get(tag)
         if (nfca != null) {
             nfca.connect()
@@ -843,7 +866,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
                         System.arraycopy(resp, 0, raw, p * 4, 16)
                     }
                 }
-
                 fun readAscii(pageIdx: Int, len: Int): String {
                     val start = (pageIdx - 4) * 4
                     val slice = raw.copyOfRange(start, start + len)
@@ -851,12 +873,10 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
                     val valid = if (zeroIdx >= 0) slice.copyOfRange(0, zeroIdx) else slice
                     return String(valid, StandardCharsets.US_ASCII).trim()
                 }
-
                 fun readShortLE(pageIdx: Int, byteInPage: Int): Int {
                     val off = (pageIdx - 4) * 4 + byteInPage
                     return (raw[off].toInt() and 0xFF) or ((raw[off + 1].toInt() and 0xFF) shl 8)
                 }
-
                 val rawSku = readAscii(5, 16)
                 val sku = if (rawSku.equals("AC-FIL", ignoreCase = true)) "" else rawSku
                 val vendor = readAscii(10, 16).ifEmpty { "NIT" }
@@ -866,7 +886,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
                 val g = raw[cOff + 2].toInt() and 0xFF
                 val r = raw[cOff + 3].toInt() and 0xFF
                 val hex = "%02X%02X%02X".format(r, g, b)
-
                 val nMin = readShortLE(24, 0).takeIf { it in 100..400 } ?: 200
                 val nMax = readShortLE(24, 2).takeIf { it in 100..400 } ?: 220
                 val bMin = readShortLE(29, 0).takeIf { it in 0..200 } ?: 55
@@ -874,7 +893,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
                 val diamRaw = readShortLE(30, 0)
                 val diam = if (diamRaw in 100..350) diamRaw / 100.0 else 1.75
                 val weight = readShortLE(31, 0).takeIf { it in 10..10000 } ?: 1000
-
                 log("NFC: считан Anycubic ACE ($vendor $material, $weight г)", "NFC: read Anycubic ACE ($vendor $material, ${weight}g)")
                 return SpoolData(
                     format = "Anycubic ACE",
@@ -893,7 +911,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
                 try { nfca.close() } catch (_: Exception) {}
             }
         }
-
         log("NFC: не удалось распознать данные на метке", "NFC: unrecognized tag data")
         return null
     }
@@ -918,7 +935,6 @@ class NfcSpoolManager(private val logger: (String) -> Unit) {
         val diam = json.optDouble("diameter", json.optDouble("diameter_mm", 1.75))
         val rawSku = json.optString("sku", "")
         val sku = if (rawSku.equals("AC-FIL", ignoreCase = true)) "" else rawSku
-
         return SpoolData(
             format = format,
             vendor = vendor,

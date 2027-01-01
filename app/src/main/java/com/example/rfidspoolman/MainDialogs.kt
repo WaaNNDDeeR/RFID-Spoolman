@@ -21,13 +21,14 @@ import java.util.Locale
 
 // Диалоги главного экрана: настройки, расширенные параметры, выбор из Spoolman,
 // подбор цвета по фото и колесо цвета.
-
 internal fun MainActivity.openSettings() {
     val currentState = DialogsHelper.SettingsState(
         serverUrl = serverUrl,
         themeMode = themeMode,
         defaultVendor = VendorManager.getDefaultVendor(this),
-        showDonate = showDonate
+        showDonate = showDonate,
+        useServerVendors = VendorManager.shouldUseServerVendors(this),
+        useServerMaterials = MaterialsManager.shouldUseServerMaterials(this)
     )
     DialogsHelper.showSettingsDialog(
         ctx = this,
@@ -42,12 +43,32 @@ internal fun MainActivity.openSettings() {
             serverUrl = updated.serverUrl
             themeMode = updated.themeMode
             showDonate = updated.showDonate
+
+            // Сохраняем галочки "Брать с сервера" в SharedPreferences
+            VendorManager.setUseServerVendors(this, updated.useServerVendors)
+            MaterialsManager.setUseServerMaterials(this, updated.useServerMaterials)
+
             savePrefs()
             refreshVendorDropdownAdapter()
             btnDonate.visibility = if (showDonate) View.VISIBLE else View.GONE
             updatePrimaryButtonText()
             appendLog(AppStrings.logSettingsSaved)
             checkServerStatus()
+
+            // Если галочка для производителей включена — тянем их с сервера
+            if (updated.useServerVendors && serverUrl.isNotBlank()) {
+                syncVendorsFromServer()
+            } else {
+                refreshVendorDropdownAdapter()
+            }
+
+            // Если галочка для материалов включена — тянем их с сервера
+            if (updated.useServerMaterials && serverUrl.isNotBlank()) {
+                syncMaterialsFromServer()
+            } else {
+                refreshMaterialsDropdown()
+            }
+
             if (themeChanged) {
                 buildMainUi()
             }
@@ -89,13 +110,10 @@ internal fun MainActivity.openSpoolmanPicker() {
     }
     DialogsHelper.showSpoolmanPickerDialog(this, serverUrl, nfcManager) { item ->
         actvVendor.setText(item.vendor)
-        val matIdx = materials.indexOfFirst { it.equals(item.material, ignoreCase = true) }
-        if (matIdx >= 0) {
-            spMaterial.setSelection(matIdx, false)
-        }
+        // ИСПРАВЛЕНО: actvMaterial вместо spMaterial — просто вставляем текст материала
+        actvMaterial.setText(item.material, false)
         actvWeight.setText(item.remainingGrams.toString())
         etColorHex.setText(item.colorHex)
-
         etNozzleMin.post {
             val nMin = (item.nozzleTemp - 10).coerceAtLeast(150)
             val nMax = (item.nozzleTemp + 10).coerceAtMost(350)
@@ -106,7 +124,6 @@ internal fun MainActivity.openSpoolmanPicker() {
             etBedMin.setText(bMin.toString())
             etBedMax.setText(bMax.toString())
         }
-
         advDiameter = item.diameter
         advDensity = item.density
         advSpoolWeight = item.spoolWeight
@@ -115,13 +132,11 @@ internal fun MainActivity.openSpoolmanPicker() {
         advLocation = item.location
         advComment = item.comment
         pendingSpoolId = item.id
-
         appendLog(AppStrings.logLoadedFromSpoolman(item.id, item.remainingGrams))
     }
 }
 
 // ---------- Подбор цвета по фото ----------
-
 internal fun MainActivity.openPhotoColorPicker() {
     AlertDialog.Builder(themedDialogCtx())
         .setTitle(if (AppStrings.isEnglish) "Pick color from photo" else "Цвет по фото")
@@ -183,16 +198,13 @@ internal fun MainActivity.showPhotoColorDialog(uri: Uri) {
         ).show()
         return
     }
-
     val dark = isDarkTheme()
     val cText = if (dark) Color.parseColor("#F8FAFC") else Color.parseColor("#0F172A")
     val cSubText = if (dark) Color.parseColor("#94A3B8") else Color.parseColor("#475569")
-
     val container = LinearLayout(this).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(20), dp(10), dp(20), dp(4))
     }
-
     val info = TextView(this).apply {
         textSize = 12.5f
         setTextColor(cSubText)
@@ -203,7 +215,6 @@ internal fun MainActivity.showPhotoColorDialog(uri: Uri) {
         ).apply { bottomMargin = dp(8) }
     }
     container.addView(info)
-
     val iv = ImageView(this).apply {
         adjustViewBounds = true
         layoutParams = LinearLayout.LayoutParams(
@@ -213,7 +224,6 @@ internal fun MainActivity.showPhotoColorDialog(uri: Uri) {
     }
     iv.setImageBitmap(bmp)
     container.addView(iv)
-
     val swatch = View(this).apply {
         background = GradientDrawable().apply {
             cornerRadius = dp(6).toFloat()
@@ -226,7 +236,6 @@ internal fun MainActivity.showPhotoColorDialog(uri: Uri) {
         }
     }
     container.addView(swatch)
-
     val hexLabel = TextView(this).apply {
         textSize = 15f
         setTypeface(Typeface.MONOSPACE, Typeface.BOLD)
@@ -239,7 +248,6 @@ internal fun MainActivity.showPhotoColorDialog(uri: Uri) {
         ).apply { bottomMargin = dp(10) }
     }
     container.addView(hexLabel)
-
     iv.setOnTouchListener { v, event ->
         if (event.action == MotionEvent.ACTION_DOWN || event.action == MotionEvent.ACTION_MOVE) {
             val dw = iv.drawable?.bounds?.width()?.toFloat() ?: 0f
@@ -258,7 +266,6 @@ internal fun MainActivity.showPhotoColorDialog(uri: Uri) {
         }
         false
     }
-
     val dlg = AlertDialog.Builder(themedDialogCtx())
         .setTitle(if (AppStrings.isEnglish) "Pick color from photo" else "Цвет по фото")
         .setView(container)
